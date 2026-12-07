@@ -42,14 +42,16 @@ export function storeHome(): string {
   return path.join(base, "efaimo", "green");
 }
 
-/** The replay id names what decides a verdict; the key adds what bounds how far the probes get. */
 /**
  * Bump when a stored report would read differently today (2: the grade words became solid, hollow, unproven on
  * 2026-12-07; 3: mutants name their engine and only those green ran alone count, the same day).
  */
 const REPORT_SHAPE = 3;
 
-/** `mutation`: what can place the mutants besides green, the StrykerJS version installed and the hash of a given report. */
+/**
+ * The replay id names what decides a verdict; the key adds what bounds how far the probes get, and `mutation`
+ * what else can place the mutants: the StrykerJS version installed and the hash of a given report.
+ */
 export function cacheKey(replay: string, o: { engine: string; budgetMs: number; mutants: number; network: boolean; mutation?: unknown }): string {
   const input = [REPORT_SHAPE, replay, o.engine, o.budgetMs, o.mutants, o.network, o.mutation ?? null, process.platform, process.versions.node];
   return createHash("sha256").update(JSON.stringify(input)).digest("hex");
