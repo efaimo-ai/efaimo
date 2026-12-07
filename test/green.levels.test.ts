@@ -39,10 +39,10 @@ const hasPytest = spawnSync(process.platform === "win32" ? "python" : "python3",
 describe("green levels zoo", () => {
   it("has a case for every verdict, and the builder built every case", () => {
     // denominator: an empty or shrunken zoo must not pass as a clean one
-    expect(cases.length).toBeGreaterThanOrEqual(14);
+    expect(cases.length).toBeGreaterThanOrEqual(15);
     expect([...built.keys()].sort()).toEqual(cases.map((c) => c.id).sort());
     const seen = new Set(cases.map((c) => `${c.expect.status} ${c.expect.code ?? ""}`.trim()));
-    for (const v of ["solid G3", "hollow H1", "hollow H2", "hollow H4", "unproven G2", "nothing to check", "red"]) expect(seen, v).toContain(v);
+    for (const v of ["solid G3", "hollow H1", "hollow H2", "hollow H3", "hollow H4", "unproven G2", "nothing to check", "red"]) expect(seen, v).toContain(v);
   });
 
   for (const c of cases) {

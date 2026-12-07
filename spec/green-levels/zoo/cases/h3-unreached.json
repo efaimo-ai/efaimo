@@ -1,0 +1,21 @@
+{
+  "zoo": "green-levels@0.1",
+  "headIs": "commit",
+  "id": "h3-unreached",
+  "runner": "vitest",
+  "title": "A new module no test imports",
+  "story": "The change adds a module with a function of three branches, and no test imports it. The old test still passes. A tripwire on each changed line, a statement that records that it ran, stays silent through a full run of the check: no test reaches the change.",
+  "base": {
+    "package.json": "{\n  \"name\": \"zoo\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"vitest run\"\n  }\n}\n",
+    "src/fmt.ts": "export const fmt = (n: number) => String(n);\n",
+    "src/fmt.test.ts": "import { test, expect } from \"vitest\";\nimport { fmt } from \"./fmt\";\ntest(\"fmt\", () => expect(fmt(1)).toBe(\"1\"));\n"
+  },
+  "head": {
+    "src/label.ts": "export function label(n: number) {\n  if (n === 0) return \"zero\";\n  if (n > 9) return \"many\";\n  return n < 0 ? \"neg\" : \"some\";\n}\n"
+  },
+  "expect": {
+    "status": "hollow",
+    "code": "H3",
+    "rule": "h3-unreached@1"
+  }
+}
