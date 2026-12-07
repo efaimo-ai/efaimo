@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,7 +14,7 @@ import { decide, exitCode, mutantEvidence, type Evidence } from "../src/green/ve
 import { PrettyUi, wrap } from "../src/green/render.js";
 import { spans, toConfirm, type GreenReport } from "../src/green/green.js";
 import { findStryker, loadReport, mapStatus, onChangedLines, parseReport, strykerRanges, type Reported } from "../src/green/engine.js";
-import { plant, readMarks, trip, trippable, tripwireSpots } from "../src/green/tripwire.js";
+import { plant, readMarks, throwAt, trip, trippable, tripwireSpots } from "../src/green/tripwire.js";
 
 const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "mutation-report", "stryker.json");
 
@@ -65,8 +65,8 @@ describe("green verdict rules", () => {
     expect(decide(ev({ reverse: { cls: "load", stable: true }, mutants: { killed: 0, survived: 5, other: 0, sane: true } })).code).toBe("G2");
   });
 
-  it("H3 only on green's own tripwires: three or more on changed lines, none went off, the control did, and the run with them passed", () => {
-    const silent = { tripped: 3, marked: 0, pass: true, control: true };
+  it("H3 only on green's own tripwires: three or more on changed lines, none went off, the control did, the run with them passed, and so did one with the lines throwing", () => {
+    const silent = { tripped: 3, marked: 0, pass: true, control: true, confirmed: true };
     const v = decide(ev({ reach: silent }));
     expect([v.status, v.code, v.rule, v.level, exitCode(v)]).toEqual(["hollow", "H3", "h3-unreached@1", 2, 1]);
     // before H4: the tests pass on the base too, and the reason is that nothing reaches the lines
@@ -79,7 +79,10 @@ describe("green verdict rules", () => {
     expect(decide(ev({ reach: { ...silent, pass: false } })).code).toBe("G2");
     // the control tripwire did not go off, or no control was planted: the channel was not seen working
     expect(decide(ev({ reach: { ...silent, control: false } })).code).toBe("G2");
-    expect(decide(ev({ ...h4, reach: { tripped: 3, marked: 0, pass: true } })).code).toBe("H4");
+    expect(decide(ev({ ...h4, reach: { tripped: 3, marked: 0, pass: true, confirmed: true } })).code).toBe("H4");
+    // the check failed once the silent lines threw, or that run did not happen: a test may reach them
+    expect(decide(ev({ ...h4, reach: { ...silent, confirmed: false } })).code).toBe("H4");
+    expect(decide(ev({ reach: { tripped: 3, marked: 0, pass: true, control: true } })).code).toBe("G2");
     // an engine says a test reaches one, the reverse probe failed on an assertion, or the clean tree failed after the mutants
     expect(decide(ev({ reach: silent, mutants: { killed: 0, survived: 3, other: 0, sane: true, reached: 1 } })).code).toBe("G2");
     expect(decide(ev({ reverse: { cls: "assert", stable: false }, reach: silent })).code).toBe("G2");
@@ -101,7 +104,7 @@ describe("green verdict rules", () => {
     const ranOne = rows.map((m, i) => (i === rows.findIndex((x) => x.reported === "killed") ? { ...m, result: "killed" } : m));
     expect(decide(ev({ mutants: mutantEvidence(ranOne, true) })).rule).toBe("g3-mutant-killed@1");
     // an engine's claim that a test reaches a line holds H3 back, counted on every row, whether green ran it or not
-    const silent = { tripped: 3, marked: 0, pass: true, control: true };
+    const silent = { tripped: 3, marked: 0, pass: true, control: true, confirmed: true };
     const survived = [1, 2, 3].map((n) => ({ at: `a.ts:${n}`, reported: "unreached", result: "survived" }));
     expect(decide(ev({ reach: silent, mutants: mutantEvidence(survived, true) })).code).toBe("H3");
     expect(decide(ev({ reach: silent, mutants: mutantEvidence([...survived, { reported: "killed" }], true) })).code).toBe("G2");
@@ -382,7 +385,7 @@ describe("green tripwires", () => {
     try {
       const marks = path.join(dir, "marks.txt");
       const lab = 'function label(n) {\n  if (n === 0) return "zero";\n  if (n > 9) return "many";\n  return n < 0 ? "neg" : "some";\n}\n';
-      const esm = plant("export " + lab, "src/lab.mjs", tripwireSpots("export " + lab, [2, 3, 4]).spots, marks);
+      const esm = plant("export " + lab, "src/lab.mjs", tripwireSpots("export " + lab, [2, 3, 4]).spots, (id) => trip(marks, id));
       expect(esm.split("\n")).toHaveLength(lab.split("\n").length);
       fs.writeFileSync(path.join(dir, "lab.mjs"), esm);
       fs.writeFileSync(path.join(dir, "run.mjs"), 'import { label } from "./lab.mjs";\nconsole.log(label(0));\n');
@@ -395,7 +398,7 @@ describe("green tripwires", () => {
       };
       clear();
       const cjs = lab + "module.exports = label;\n";
-      fs.writeFileSync(path.join(dir, "lab.cjs"), plant(cjs, "src/lab.cjs", tripwireSpots(cjs, [2, 3, 4]).spots, marks));
+      fs.writeFileSync(path.join(dir, "lab.cjs"), plant(cjs, "src/lab.cjs", tripwireSpots(cjs, [2, 3, 4]).spots, (id) => trip(marks, id)));
       expect(execFileSync(process.execPath, ["-e", "console.log(require('./lab.cjs')(20))"], { cwd: dir, encoding: "utf8" }).trim()).toBe("many");
       expect([...readMarks(marks)].sort()).toEqual(["src/lab.cjs:2", "src/lab.cjs:3"]);
       expect(readMarks(path.join(dir, "none.txt")).size).toBe(0);
@@ -411,6 +414,10 @@ describe("green tripwires", () => {
       expect(fs.existsSync(marks)).toBe(false);
       expect(stubbed(["mkdirSync"])).toEqual(["control", "src/lab.cjs:2"]);
       expect(stubbed(["appendFileSync", "mkdirSync"])).toEqual([]);
+      // what fs cannot stub: the same spots throwing, naming the first line that ran
+      fs.writeFileSync(path.join(dir, "boom.cjs"), plant(cjs, "src/lab.cjs", tripwireSpots(cjs, [2, 3, 4]).spots, throwAt));
+      const boom = spawnSync(process.execPath, ["-e", "require('./boom.cjs')(20)"], { cwd: dir, encoding: "utf8" });
+      expect([boom.status, boom.stderr.includes("green tripwire [src/lab.cjs:2]"), boom.stderr.includes("src/lab.cjs:3")]).toEqual([1, true, false]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

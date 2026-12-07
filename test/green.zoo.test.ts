@@ -273,8 +273,8 @@ describe("green zoo: vitest", () => {
     z.commit({ "src/label.ts": UNREACHED });
     const r = await judge(z.dir);
     expect([r.verdict.status, r.verdict.code, r.verdict.rule], r.verdict.reason).toEqual(["hollow", "H3", "h3-unreached@1"]);
-    expect(r.reach).toMatchObject({ tripped: ["src/label.ts:1", "src/label.ts:2", "src/label.ts:3", "src/label.ts:4"], marked: [], refused: 0, pass: true, control: true });
-    expect(r.verdict.reason).toBe("no test reaches the changed lines src/label.ts:1-4: none of the 4 tripwires green put on them went off in a full run of npm test");
+    expect(r.reach).toMatchObject({ tripped: ["src/label.ts:1", "src/label.ts:2", "src/label.ts:3", "src/label.ts:4"], marked: [], refused: 0, pass: true, control: true, confirmed: true });
+    expect(r.verdict.reason).toBe("no test reaches the changed lines src/label.ts:1-4: none of the 4 tripwires green put on them went off in a full run of npm test, and npm test still passed with each of those lines throwing");
     // line 1 holds no operator, so it takes a tripwire and no mutant
     expect(r.mutate?.ran.map((m) => [m.at, m.result])).toEqual([2, 3, 4].map((n) => [`src/label.ts:${n}`, "survived"]));
   });
@@ -316,6 +316,17 @@ describe("green zoo: vitest", () => {
     const r = await judge(z.dir);
     expect([r.verdict.status, r.verdict.code], r.verdict.reason).toEqual(["unproven", "G2"]);
     expect(r.reach).toMatchObject({ tripped: ["src/log.mjs:3", "src/log.mjs:4", "src/log.mjs:5"], marked: ["src/log.mjs:3", "src/log.mjs:4", "src/log.mjs:5"], pass: true, control: true });
+  });
+
+  it("no H3 when a test swaps methods on the real fs (the mock-fs way): the silent lines throw, and the check fails", T, async () => {
+    const save = (sep: string, add: number) => `import fs from "node:fs";\nexport function save(path, rows) {\n  const body = rows.join("${sep}");\n  const size = body.length + ${add};\n  fs.appendFileSync(path, body + ${add});\n  return size;\n}\n`;
+    const t = VT + 'import { beforeAll, afterAll } from "vitest";\nimport fs from "node:fs";\nimport { save } from "./log.mjs";\nconst files = new Map();\nconst keep = {};\nbeforeAll(() => { for (const k of ["appendFileSync", "mkdirSync", "writeFileSync"]) keep[k] = fs[k]; fs.appendFileSync = (p, d) => { files.set(String(p), (files.get(String(p)) ?? "") + d); }; fs.mkdirSync = () => undefined; fs.writeFileSync = (p, d) => { files.set(String(p), String(d)); }; });\nafterAll(() => Object.assign(fs, keep));\ntest("save", () => { save("x.txt", ["a", "b"]); expect(files.size).toBeGreaterThan(0); });\n';
+    const z = zoo({ "package.json": PKG("vitest run"), "src/a.test.ts": T0, "src/log.mjs": save(";", 1) });
+    z.commit({ "src/log.mjs": save(",", 2), "src/log.test.ts": t });
+    const r = await judge(z.dir);
+    expect([r.verdict.status, r.verdict.code], r.verdict.reason).toEqual(["unproven", "G2"]);
+    expect(r.reach).toMatchObject({ tripped: ["src/log.mjs:3", "src/log.mjs:4", "src/log.mjs:5"], marked: [], pass: true, control: true, confirmed: false });
+    expect(r.gaps).toContain("the check failed with green's throw on src/log.mjs:3, so a test reaches the changed lines although none of their tripwire marks landed");
   });
 
   it("no H3 when green's control tripwire stays silent too: a setup that stubs every write of node:fs", T, async () => {

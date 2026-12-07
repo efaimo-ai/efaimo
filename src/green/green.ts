@@ -12,7 +12,7 @@ import { findStryker, loadReport, onChangedLines, parseReport, runStryker, stryk
 import { GreenError, runProc, type Proc } from "./proc.js";
 import { ADAPTERS, type Adapter, type FileResult, type RunReport } from "./runners.js";
 import { makeSandbox, type Sandbox } from "./sandbox.js";
-import { plant, readMarks, trip, trippable, tripwireSpots } from "./tripwire.js";
+import { plant, readMarks, throwAt, trip, trippable, tripwireSpots } from "./tripwire.js";
 import { decide, exitCode, mutantEvidence, RULES, type CanaryEvidence, type Evidence, type RevClass, type Verdict } from "./verdict.js";
 
 export interface GreenOptions {
@@ -80,7 +80,7 @@ export interface GreenReport {
     ms: number;
   } | null;
   /** green's tripwires on changed lines (`file:line`), the ones that went off in one full run of the check, the lines where none could go, and whether that run passed */
-  reach: { tripped: string[]; marked: string[]; refused: number; pass: boolean; control: boolean; ms: number } | null;
+  reach: { tripped: string[]; marked: string[]; refused: number; pass: boolean; control: boolean; confirmed: boolean; ms: number } | null;
   verdict: Verdict & { reason: string };
   gaps: string[];
   replay: string;
@@ -356,7 +356,7 @@ function reasonFor(v: Verdict, r: GreenReport): string {
       return r.canary!.spots.some((s) => s.result === "passed") ? `${label} reported a planted failing test as passing` : `a planted failing test did not turn ${label} red`;
     case "H3": {
       const w = r.reach!;
-      return `no test reaches the changed lines ${spans(w.tripped).slice(0, 3).join(", ")}: none of the ${w.tripped.length} tripwires green put on them went off in a full run of ${label}`;
+      return `no test reaches the changed lines ${spans(w.tripped).slice(0, 3).join(", ")}: none of the ${w.tripped.length} tripwires green put on them went off in a full run of ${label}, and ${label} still passed with each of those lines throwing`;
     }
     case "H4":
       return `the change's tests also pass on the base, and all ${r.mutate!.ran.filter((m) => m.result === "survived").length} mutants on its changed lines survived`;
@@ -788,7 +788,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
           // the control: a passing test of green's own beside the reached test file nearest the change, tripping the mark
           // "control" in the same run; a silent tripwire counts only once the channel is seen working
           const ctl = nearest && adapter.id !== "pytest" ? adapter.canary(nearest, nonce, sb.root, trip(marks, "control")) : null;
-          const undo = j.swap(new Map([...wires.filter((w) => w.spots.length).map((w) => [w.file, Buffer.from(plant(w.text, w.file, w.spots, marks))] as const), ...(ctl ? [[ctl.file, Buffer.from(ctl.body)] as const] : [])]));
+          const undo = j.swap(new Map([...wires.filter((w) => w.spots.length).map((w) => [w.file, Buffer.from(plant(w.text, w.file, w.spots, (id) => trip(marks, id)))] as const), ...(ctl ? [[ctl.file, Buffer.from(ctl.body)] as const] : [])]));
           let r: Exec;
           try {
             r = await j.exec();
@@ -799,11 +799,34 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
           const pass = !r.failedStep && !r.timedOut && classify(r.rep, r).cls === "pass";
           const control = hit.has("control");
           const marked = tripped.filter((x) => hit.has(x));
-          report.reach = { tripped, marked, refused: live.length - tripped.length, pass, control, ms: Math.round(performance.now() - t2) };
-          evidence.reach = { tripped: tripped.length, marked: marked.length, pass, control };
           if (!pass) j.gaps.push("the check failed with green's tripwires in place, so whether a test reaches the changed lines is unknown");
           else if (!control) j.gaps.push("green's control tripwire, in a passing test of its own, did not go off, so the tripwire channel was not seen working and no changed line counts as unreached");
-          ui?.result(`${!pass ? "the check failed with them in place" : marked.length ? `${marked.length} went off` : control ? "none went off in a full run" : "none went off, nor did the control"} · ${secs(report.reach.ms)}`, pass && control && !marked.length ? undefined : "dim");
+          ui?.result(`${!pass ? "the check failed with them in place" : marked.length ? `${marked.length} went off` : control ? "none went off in a full run" : "none went off, nor did the control"} · ${secs(performance.now() - t2)}`, pass && control && !marked.length ? undefined : "dim");
+          // a test that swaps methods on the real fs (the mock-fs way) swallows a mark while the control, in its own file,
+          // still lands; control flow it cannot swallow, so every silent line throws once, and only a check that still passes
+          // shows that no test runs them
+          let confirmed = false;
+          if (pass && control && !marked.length) {
+            if (j.left() < 3000) j.gaps.push("the budget ran out before the run that throws on the silent changed lines, so whether a test reaches them is unknown");
+            else {
+              ui?.step("throw", `${plural(tripped.length, "throw")} on the silent lines`);
+              const t3 = performance.now();
+              const undoThrow = j.swap(new Map(wires.filter((w) => w.spots.length).map((w) => [w.file, Buffer.from(plant(w.text, w.file, w.spots, throwAt))] as const)));
+              let r2: Exec;
+              try {
+                r2 = await j.exec();
+              } finally {
+                undoThrow();
+              }
+              confirmed = !r2.failedStep && !r2.timedOut && classify(r2.rep, r2).cls === "pass";
+              const said = [...(r2.rep?.files.values() ?? [])].flatMap((f) => [...f.failures.map((x) => x.name + x.msg), f.loadError ?? ""]).join("\n");
+              const at = tripped.find((id) => said.includes(`green tripwire [${id}]`));
+              if (!confirmed) j.gaps.push(r2.timedOut ? "the run with green's throws on the silent changed lines did not finish, so whether a test reaches them is unknown" : `the check failed with green's throw on ${at ?? "each silent changed line"}, so a test reaches the changed lines although none of their tripwire marks landed`);
+              ui?.result(`${confirmed ? `${check.label} still passed` : `${check.label} failed${at ? ` at ${at}` : ""}`} · ${secs(performance.now() - t3)}`, confirmed ? undefined : "dim");
+            }
+          }
+          report.reach = { tripped, marked, refused: live.length - tripped.length, pass, control, confirmed, ms: Math.round(performance.now() - t2) };
+          evidence.reach = { tripped: tripped.length, marked: marked.length, pass, control, confirmed };
         }
       }
     }

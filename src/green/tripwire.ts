@@ -7,8 +7,10 @@
  * the check (a worker, a child process a test spawns) writes there without
  * inheriting anything. A line whose name lands in neither was reached by no
  * process of the check, provided the control mark, made in the same run by a
- * passing test of green's own, landed: that shows the channel worked. No engine's
- * coverage stands in for this.
+ * passing test of green's own, landed: that shows the channel worked. A test that
+ * swaps methods on the real fs can still swallow a mark, so before H3 every silent
+ * line throws (`throwAt`) and the check runs once more; only a check that still passes
+ * shows no test runs them. No engine's coverage stands in for this.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -111,12 +113,17 @@ export function trip(marks: string, id: string): string {
   return `try { ${fsm}.mkdirSync(${JSON.stringify(path.join(`${marks}.d`, encodeURIComponent(id)))}, { recursive: true }); } catch {} try { ${fsm}.appendFileSync(${JSON.stringify(marks)}, ${JSON.stringify(`${id}\n`)}); } catch {} `;
 }
 
-/** `text` with a tripwire at each spot, each one recording `<file>:<line>`. No line moves. */
-export function plant(text: string, file: string, spots: Array<{ line: number; at: number }>, marks: string): string {
+/** A statement that fails the line it stands on, naming it as `green tripwire [<id>]` for the runner to report. */
+export function throwAt(id: string): string {
+  return `throw new Error(${JSON.stringify(`green tripwire [${id}]`)}); `;
+}
+
+/** `text` with `put("<file>:<line>")` at each spot (`trip` to record, `throwAt` to fail). No line moves. */
+export function plant(text: string, file: string, spots: Array<{ line: number; at: number }>, put: (id: string) => string): string {
   let out = "";
   let from = 0;
   for (const s of [...spots].sort((x, y) => x.at - y.at)) {
-    out += text.slice(from, s.at) + trip(marks, `${file}:${s.line}`);
+    out += text.slice(from, s.at) + put(`${file}:${s.line}`);
     from = s.at;
   }
   return out + text.slice(from);
