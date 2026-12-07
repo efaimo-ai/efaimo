@@ -25,10 +25,13 @@ All notable changes to efaimo are documented here. Format follows
   never gets H3. When a changed test file never ran, the cause names the
   nested module it is in, the package patterns it is outside, or asks
   `go test -list .` and names the build constraint that left it out. A
-  changed Go file that this machine's build leaves out and a CI platform's
-  build takes in (`_linux.go`, `//go:build darwin`), as `go list` says with
-  the check's tags, counts toward no verdict: its tests are not missing, it
-  takes no mutant, and a gap line says to judge it again where CI builds it.
+  changed Go file that this machine's build leaves out and the build for one
+  of Go's eight first-class ports takes in (`_linux.go`, `_386.go`,
+  `//go:build darwin`, a file that imports `"C"` where cgo is off here), as
+  `go list` says with the check's tags and with cgo on and off, counts
+  toward no verdict: its tests are not missing, it takes no mutant, and a
+  gap line says to judge it again where CI builds it. When `go list` gives
+  no answer here, a gap line says green could not tell.
 - The sandbox points `GOPATH`, `GOMODCACHE` and `GOCACHE` at their real
   folders, so a Go check finds the modules it downloaded with the network
   off.
@@ -62,6 +65,13 @@ All notable changes to efaimo are documented here. Format follows
 
 ### Fixed
 
+- `efaimo green`: a mutant whose test fails on a file that is not there
+  (`ENOENT`, `no such file or directory`, `cannot find the file specified`)
+  counts as killed. A mutant deletes no file, so the mutated code named a
+  wrong path and a test caught it. Such a mutant was counted with the ones
+  that do not compile, and a change whose only kill it was could come out
+  hollow (H4). On the base the same failure still means the test did not
+  load, because the change added the file.
 - `efaimo green`: a changed line whose code the base already had, where only a
   trailing comment or the spacing changed, takes no mutant. A test that reached
   such a line could make the change solid (G3) for code it did not touch, as on

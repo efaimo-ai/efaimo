@@ -728,6 +728,12 @@ describe.skipIf(!hasGo)("green zoo: go test", () => {
   const MOD = "module example.com/zoo\n\ngo 1.22\n";
   const goTest = (pkg: string, name: string, body: string) => `package ${pkg}\n\nimport "testing"\n\nfunc ${name}(t *testing.T) {\n${body}}\n`;
   const calc = { "go.mod": MOD, "calc/calc.go": "package calc\n\nfunc Double(n int) int {\n\treturn n * 2\n}\n", "calc/calc_test.go": goTest("calc", "TestDouble", '\tif Double(2) != 4 {\n\t\tt.Fatal("Double(2) != 4")\n\t}\n') };
+  // a platform CI builds for and this machine does not, and the gap line for files left out of the verdict
+  const away = process.platform === "linux" ? "darwin" : "linux";
+  const unbuiltGap = (files: string) => {
+    const at = spawnSync("go", ["env", "GOOS", "GOARCH"], { encoding: "utf8", windowsHide: true }).stdout.trim().split(/\s+/).join("/");
+    return `1 changed Go file is not built for ${at} with the check's build tags (${files}), so green left it out of the verdict: judge it again on a platform CI builds it for`;
+  };
 
   it("H1: a new package outside the packages make test names", TG, async () => {
     const z = zoo({ ...calc, Makefile: "test:\n\tgo test ./calc/...\n" }, { vitest: false });
@@ -818,23 +824,71 @@ describe.skipIf(!hasGo)("green zoo: go test", () => {
   });
 
   it("a Go file this machine does not build and CI does counts toward no verdict: no mutant there survives, no test there is missing", TG, async () => {
-    // a platform CI builds for and this machine does not
-    const away = process.platform === "linux" ? "darwin" : "linux";
     const label = (body: string) => `package calc\n\nfunc Label(n int) string {\n${body}}\n`;
     const z = zoo({ ...calc, [`calc/label_${away}.go`]: label('\treturn "some"\n'), "calc/label_other.go": `//go:build !${away}\n\n` + label('\tif n > 9 {\n\t\treturn "many"\n\t}\n\treturn "some"\n') }, { vitest: false });
     z.commit({
       [`calc/label_${away}.go`]: label('\tif n == 0 {\n\t\treturn "zero"\n\t}\n\tif n > 9 {\n\t\treturn "many"\n\t}\n\treturn "some"\n'),
       "calc/label_test.go": goTest("calc", "TestLabel", '\tif Label(10) != "many" {\n\t\tt.Fatal("Label(10)")\n\t}\n'),
     });
-    const at = spawnSync("go", ["env", "GOOS", "GOARCH"], { encoding: "utf8", windowsHide: true }).stdout.trim().split(/\s+/).join("/");
-    const gap = (files: string) => `1 changed Go file is not built for ${at} with the check's build tags (${files}), so green left it out of the verdict: judge it again on a platform CI builds it for`;
     const src = await judge(z.dir);
     expect([src.verdict.status, src.verdict.code, src.reverse?.cls, src.mutate?.ran ?? []]).toEqual(["unproven", "G2", "pass", []]);
-    expect(src.gaps).toContain(gap(`calc/label_${away}.go`));
+    expect(src.gaps).toContain(unbuiltGap(`calc/label_${away}.go`));
     z.commit({ [`calc/triple_${away}_test.go`]: goTest("calc", "TestTriple", '\tif Double(3) != 6 {\n\t\tt.Fatal("Double(3)")\n\t}\n') });
     const test = await judge(z.dir, { base: "HEAD^" });
     expect([test.inventory?.missing, test.verdict.status, test.verdict.code]).toEqual([[], "unproven", "G2"]);
-    expect(test.gaps).toContain(gap(`calc/triple_${away}_test.go`));
+    expect(test.gaps).toContain(unbuiltGap(`calc/triple_${away}_test.go`));
+    // a 32-bit port: one of Go's first-class ports, which a CI matrix may hold
+    const arch = process.arch === "ia32" ? "arm" : "386";
+    z.commit({ [`calc/calc_${arch}_test.go`]: goTest("calc", "TestDoubleArch", '\tif Double(4) != 8 {\n\t\tt.Fatal("Double(4)")\n\t}\n') });
+    const port = await judge(z.dir, { base: "HEAD^" });
+    expect([port.inventory?.missing, port.verdict.status, port.verdict.code]).toEqual([[], "unproven", "G2"]);
+    expect(port.gaps).toContain(unbuiltGap(`calc/calc_${arch}_test.go`));
+  });
+
+  it("go list asks with the check's build tags: a tagged test this machine leaves out by its OS and CI builds is not missing", TG, async () => {
+    const z = zoo({ ...calc, Makefile: "test:\n\tgo test -tags integration ./...\n" }, { vitest: false });
+    z.commit({ [`calc/integ_${away}_test.go`]: "//go:build integration\n\n" + goTest("calc", "TestInteg", '\tif Double(3) != 6 {\n\t\tt.Fatal("Double(3)")\n\t}\n') });
+    const r = await judge(z.dir);
+    expect([r.check?.label, r.inventory?.missing, r.verdict.status, r.verdict.code]).toEqual(["make test", [], "unproven", "G2"]);
+    expect(r.gaps).toContain(unbuiltGap(`calc/integ_${away}_test.go`));
+  });
+
+  it("a file cgo decides, which a CI runner builds with cgo on or off, counts toward no verdict where this machine builds it the other way", TG, async () => {
+    const kind = (tag: string, body: string, c = false) => `//go:build ${tag}\n\npackage calc\n\n${c ? 'import "C"\n\n' : ""}// Kind names a count.\nfunc Kind(n int) string {\n${body}}\n`;
+    const branches = '\tif n > 5 {\n\t\treturn "many"\n\t}\n\tif n < 0 {\n\t\treturn "neg"\n\t}\n\treturn "some"\n';
+    const test = { "calc/kind_test.go": goTest("calc", "TestKind", '\tif Kind(10) != "many" {\n\t\tt.Fatal(Kind(10))\n\t}\n') };
+    // cgo off here: a file that imports "C" is built where a runner has a C compiler
+    const on = zoo({ ...calc, "calc/native.go": kind("cgo", '\treturn "some"\n', true), "calc/native_nocgo.go": kind("!cgo", branches) }, { vitest: false });
+    on.commit({ "calc/native.go": kind("cgo", branches, true), ...test });
+    // cgo on here (no file imports "C", so no C compiler is needed): a !cgo file is built where a runner turns cgo off
+    const off = zoo({ ...calc, "calc/native.go": kind("cgo", '\treturn "many"\n'), "calc/native_nocgo.go": kind("!cgo", '\treturn "some"\n') }, { vitest: false });
+    off.commit({ "calc/native_nocgo.go": kind("!cgo", branches), ...test });
+    for (const [dir, cgo, file] of [[on.dir, "0", "calc/native.go"], [off.dir, "1", "calc/native_nocgo.go"]] as const) {
+      // set here whatever this machine has, so every machine reaches the same verdict
+      const was = process.env.CGO_ENABLED;
+      process.env.CGO_ENABLED = cgo;
+      let r: GreenReport;
+      try {
+        r = await judge(dir);
+      } finally {
+        if (was === undefined) delete process.env.CGO_ENABLED;
+        else process.env.CGO_ENABLED = was;
+      }
+      expect([file, r.verdict.status, r.verdict.code, r.reverse?.cls, r.mutate?.ran ?? []]).toEqual([file, "unproven", "G2", "pass", []]);
+      expect(r.gaps).toContain(unbuiltGap(file));
+    }
+  });
+
+  it("a mutant whose test fails on a file that is not there is killed: a mutant deletes no file, so its code named a wrong path", TG, async () => {
+    const data = (body: string) => `package calc\n\nfunc Double(n int) int {\n\treturn n * 2\n}\n\n// DataPath names the file for n.\nfunc DataPath(n int) string {\n${body}}\n`;
+    const z = zoo({ ...calc, "calc/a.txt": "x\n", "calc/b.txt": "x\n", "calc/calc.go": data('\treturn "a.txt"\n') }, { vitest: false });
+    z.commit({
+      "calc/calc.go": data('\tif n > 100 {\n\t\treturn "big.txt"\n\t}\n\tif n < 0 {\n\t\treturn "neg.txt"\n\t}\n\treturn "b.txt"\n'),
+      "calc/data_test.go": 'package calc\n\nimport (\n\t"os"\n\t"testing"\n)\n\nfunc TestData(t *testing.T) {\n\tif _, err := os.ReadFile(DataPath(1)); err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n',
+    });
+    const r = await judge(z.dir);
+    expect([r.reverse?.cls, r.verdict.status, r.verdict.rule]).toEqual(["pass", "solid", "g3-mutant-killed@1"]);
+    expect(r.mutate?.ran.find((m) => m.at === "calc/calc.go:15")).toMatchObject({ op: "return", result: "killed" });
   });
 
   it("a t.Fatal that reports a file gone on the base did not load: no G3 from an assertion", TG, async () => {

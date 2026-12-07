@@ -435,16 +435,17 @@ export function goTags(args: string[]): string[] {
   return flags.flatMap((f, i) => (/^--?tags=/.test(f) ? [f] : /^--?tags$/.test(f) && flags[i + 1] ? [f, flags[i + 1]!] : []));
 }
 
-// the platforms CI runners build for
-const GO_PLATFORMS = ["linux/amd64", "darwin/arm64", "windows/amd64"];
+// the platforms a CI matrix builds for: Go's first-class ports (`go tool dist list -json`)
+const GO_PLATFORMS = ["darwin/amd64", "darwin/arm64", "linux/386", "linux/amd64", "linux/arm", "linux/arm64", "windows/386", "windows/amd64"];
 
 /**
  * The Go files among `files` (posix, from `root`) that this machine's build leaves out with the check's tags and a CI
- * platform's build takes in (`_linux.go`, `//go:build darwin`), and the platform this machine builds for. go list says
- * which files a build leaves out. A file no platform builds with those tags (`//go:build integration`) is not one of them:
- * the check leaves that one out everywhere.
+ * platform's build takes in (`_linux.go`, `//go:build darwin`, a cgo file where a runner has a C compiler), and the
+ * platform this machine builds for, null when go list gave no answer here. go list says which files a build leaves out.
+ * A file no platform builds with those tags (`//go:build integration`) is not one of them: the check leaves that one out
+ * everywhere.
  */
-export function goUnbuilt(cwd: string, root: string, args: string[], files: string[], env: NodeJS.ProcessEnv): { here: string; files: string[] } {
+export function goUnbuilt(cwd: string, root: string, args: string[], files: string[], env: NodeJS.ProcessEnv): { here: string | null; files: string[] } {
   const posix = (p: string) => p.split(path.sep).join("/");
   const pkgs = [...new Set(files.map((f) => posix(path.relative(cwd, path.join(root, path.posix.dirname(f))))))].map((d) => (d ? `./${d}` : "."));
   // which of the files the platform's build leaves out, among those whose folder go listed
@@ -463,10 +464,18 @@ export function goUnbuilt(cwd: string, root: string, args: string[], files: stri
     return { at, left: (f: string) => (listed.has(path.posix.dirname(f).replace(/^\.$/, "")) ? out.has(f) : null) };
   };
   const here = list({});
+  if (!here.at) return { here: null, files: [] };
   const off = files.filter((f) => here.left(f) === true);
-  if (!off.length) return { here: here.at, files: [] };
-  const others = GO_PLATFORMS.filter((p) => p !== here.at).map((p) => list({ GOOS: p.split("/")[0]!, GOARCH: p.split("/")[1]! }));
-  return { here: here.at, files: off.filter((f) => others.some((o) => o.left(f) === false)) };
+  // asked until each file is built somewhere: go turns cgo off for another platform, and a runner may build with it on or off
+  let rest = off;
+  for (const p of GO_PLATFORMS.filter((p) => p !== here.at)) {
+    for (const cgo of ["1", "0"]) {
+      if (!rest.length) break;
+      const o = list({ GOOS: p.split("/")[0]!, GOARCH: p.split("/")[1]!, CGO_ENABLED: cgo });
+      rest = rest.filter((f) => o.left(f) !== false);
+    }
+  }
+  return { here: here.at, files: off.filter((f) => !rest.includes(f)) };
 }
 
 /** The tests a Go test file declares: top-level ones (tests, examples, fuzz targets), and methods named like tests, which a suite runs as subtests of a top-level test. */

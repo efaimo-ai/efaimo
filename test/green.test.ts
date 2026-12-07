@@ -10,7 +10,7 @@ import { resolveCheck, splitScript, words } from "../src/green/check.js";
 import { blockAt, codeMask, diffLines, goZero, mutantsFor, mutateLine, onlyInert, sameCode } from "../src/green/mutate.js";
 import { filesDigest, lockPaths, mutantKey } from "../src/green/store.js";
 import { getEnv, runProc, setEnv } from "../src/green/proc.js";
-import { ADAPTERS, splitArgs } from "../src/green/runners.js";
+import { ADAPTERS, goUnbuilt, splitArgs } from "../src/green/runners.js";
 import { makeSandbox, onSignal } from "../src/green/sandbox.js";
 import { decide, exitCode, mutantEvidence, type Evidence } from "../src/green/verdict.js";
 import { PrettyUi, wrap } from "../src/green/render.js";
@@ -276,6 +276,13 @@ describe("green check resolution", () => {
     // the canary takes the package clause of the test it is planted beside, and a root-level one has no folder
     expect(ADAPTERS.go.canary("a/suite_test.go", "ab12", d)).toMatchObject({ file: "a/efaimo_canary_ab12_test.go", body: expect.stringContaining("package a\n") });
     expect(ADAPTERS.go.canary("x_test.go", "ab12", d).file).toBe("efaimo_canary_ab12_test.go");
+  });
+
+  it("says when go list gave no answer about which Go files this machine builds", () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "green-golist-"));
+    // a flag go does not know: go list stops before it lists anything, and where go is missing the spawn fails
+    expect(goUnbuilt(d, d, [], ["calc/x_linux.go"], { ...process.env, GOFLAGS: "-efaimo-no-such-flag" })).toEqual({ here: null, files: [] });
+    fs.rmSync(d, { recursive: true, force: true });
   });
 });
 
