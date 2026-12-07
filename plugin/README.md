@@ -17,7 +17,7 @@ An agent reports a change as done because the tests pass. This plugin checks whe
 
 ## What it runs, writes and fetches
 
-- **The CLI.** `npx -y efaimo@0.7.0` from registry.npmjs.org, the version this plugin ships with. Set `EFAIMO_CLI` to a local `dist/cli.js` to use that instead.
+- **The CLI.** `npx -y efaimo@0.7.1` from registry.npmjs.org, the version this plugin ships with. Set `EFAIMO_CLI` to a local `dist/cli.js` to use that instead.
 - **Your tests.** The skill and `efaimo_green_check` run your repository's test check several times: its test script, or the command you pass, through a shell. They run in a temporary git worktree with your user's permissions. That worktree shares your `.git` and links your `node_modules`, so a test that runs git or writes into `node_modules` reaches them. It is not a sandbox, so judge only code you would run anyway.
 - **What the tests see.** Variables whose names look like credentials are removed, HOME and the temp folders move into green's own temporary folder, and the HTTP proxy variables point at a closed port, so clients that honor them cannot go out. Raw sockets and DNS are not blocked.
 - **git**, to read the change and the tree id.

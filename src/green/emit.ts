@@ -37,6 +37,8 @@ export function predicate(r: GreenReport) {
             killed: mut.ran.filter((m) => m.result === "killed").length,
             survived: mut.ran.filter((m) => m.result === "survived").length,
             sane: mut.sane,
+            // mutants green's own mutator added after the engine's decided nothing; absent when there were none
+            ...(mut.ran.some((m) => m.filled) ? { filled: mut.ran.filter((m) => m.filled).length } : {}),
           }
         : null,
       // green's tripwires on changed lines: how many went off in one full run of the check, and whether it passed

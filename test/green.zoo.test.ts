@@ -253,6 +253,26 @@ describe("green zoo: vitest", () => {
     ]);
   });
 
+  it("a report whose mutants decide nothing leaves the verdict no weaker: green's own fill in on the lines it missed", T, async () => {
+    const head = 'export const fmt = (n: number) => String(n);\nexport function label(n: number) {\n  if (n === 0) return "zero";\n  if (n > 9) return "many";\n  return n < 0 ? "neg" : "some";\n}\n';
+    const test1 = `import { test, expect } from "vitest";\nimport { fmt } from "./fmt";\ntest("fmt", () => expect(fmt(1)).toBe("1"));\n`;
+    const z = zoo({ "package.json": PKG("vitest run"), "src/fmt.ts": "export const fmt = (n: number) => String(n);\n", "src/fmt.test.ts": test1 });
+    z.commit({ "src/fmt.ts": head, "src/fmt.test.ts": test1 + `test("fmt 2", () => expect(fmt(2)).toBe("2"));\n` });
+    const one = { id: "1", mutatorName: "EqualityOperator", replacement: "n !== 0", location: { start: { line: 3, column: 7 }, end: { line: 3, column: 14 } }, status: "Survived" };
+    const file = path.join(fs.realpathSync(os.tmpdir()), `green-report-one-${process.pid}.json`);
+    made.push(file);
+    fs.writeFileSync(file, JSON.stringify({ schemaVersion: "2", thresholds: { high: 80, low: 60 }, files: { "src/fmt.ts": { language: "typescript", source: head, mutants: [one] } }, framework: { name: "StrykerJS", version: "10.1.1" } }));
+    const r = await judge(z.dir, { mutationReport: file });
+    // 0.7.0 stopped at the report's one survivor: unproven, where green's own mutator alone gives H4
+    expect([r.verdict.code, r.mutate?.engine.inferred], r.verdict.reason).toEqual(["H4", true]);
+    expect(r.mutate?.ran.map((m) => [m.at, m.reported, m.result, m.filled])).toEqual([
+      ["src/fmt.ts:3", "survived", "survived", undefined],
+      ["src/fmt.ts:4", undefined, "survived", true],
+      ["src/fmt.ts:5", undefined, "survived", true],
+    ]);
+    expect(predicate(r).probes.mutants).toMatchObject({ ran: 3, survived: 3, filled: 2 });
+  });
+
   it("never H3 when the changed lines run, in a child process or in the test, whatever a report says about them", T, async () => {
     const z = zoo({ "package.json": PKG("vitest run"), "src/lab.mjs": LAB_BASE, "src/run.mjs": RUN, "src/lab.test.ts": T0 });
     z.commit({ "src/lab.mjs": LAB, "src/lab.test.ts": T_CHILD });

@@ -4,13 +4,19 @@ All notable changes to efaimo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.7.1] - 2026-12-08
 
 ### Fixed
 
-- `efaimo green --help` says what `--mutation-report` does in 0.7.0: the
-  report's mutants are used in place of green's own, not added to them. The
-  0.7.0 entry below is corrected the same way.
+- `efaimo green`: when the mutants from `--mutation-report` or StrykerJS
+  decide nothing (none caught, fewer than the three survivors H4 needs),
+  green's own mutator now fills in on the changed lines they did not run on,
+  up to `--mutants` in all. In 0.7.0 a report with one or two mutants on the
+  changed lines turned a hollow H4 (exit 1) into unproven (exit 0). The rows
+  green added carry `filled: true`, and the predicate's `probes.mutants`
+  counts them as `filled` when there are any.
+- `efaimo green --help` says where the mutants come from. The 0.7.0 entry
+  below is corrected to what 0.7.0 did.
 
 ## [0.7.0] - 2026-12-07
 
@@ -775,6 +781,7 @@ First release.
   Documented rule set (`docs/RULES.md`), token methodology (`docs/METHODOLOGY.md`),
   and integration guide (`docs/INTEGRATIONS.md`).
 
+[0.7.1]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.7.1
 [0.7.0]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.7.0
 [0.6.2]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.6.2
 [0.6.1]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.6.1

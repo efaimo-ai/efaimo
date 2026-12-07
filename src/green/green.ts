@@ -97,6 +97,8 @@ export interface MutantRow {
   reported?: Reported;
   /** the engine names a test that ran it */
   covered?: true;
+  /** placed by green's own mutator after the engine's mutants decided nothing */
+  filled?: true;
   result?: string;
   by?: string;
 }
@@ -365,7 +367,7 @@ function reasonFor(v: Verdict, r: GreenReport): string {
       {
         const k = r.mutate!.ran.find((m) => m.result === "killed")!;
         const e = r.mutate!.engine;
-        return `${label} caught a mutant on a changed line (${k.at}, ${k.op}${e.name === "built-in" ? "" : e.inferred ? `, from the ${e.name} report` : `, placed by ${e.name}`})`;
+        return `${label} caught a mutant on a changed line (${k.at}, ${k.op}${e.name === "built-in" || k.filled ? "" : e.inferred ? `, from the ${e.name} report` : `, placed by ${e.name}`})`;
       }
     default:
       break;
@@ -682,8 +684,14 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
           placed = { engine: { ...given.report.framework, inferred: true }, eligible: lineCount(ok), skipped: {}, cands };
         }
       }
+      // lines the changed tests can reach come first: modules they import, then their own package, then the rest
+      const ranker = () => {
+        const imported = importedBy(sb.root, ranTests);
+        const testPkgs = new Set(ranTests.map((t) => pkgOf(sb.root, t)));
+        return (f: string) => (imported.has(f) ? 0 : testPkgs.has(pkgOf(sb.root, f)) ? 1 : 2);
+      };
       const { live, skipped } = liveLines(pool);
-      // shortcut: StrykerJS takes the JavaScript and TypeScript lines, so Python lines in the same change go unmutated when it runs
+      // StrykerJS takes the JavaScript and TypeScript lines; Python lines in the same change get green's own mutants only when StrykerJS's decide nothing (below)
       const js = live.filter((l) => !l.python);
       if (!placed && js.length) {
         const dir = stryker?.config ? path.posix.dirname(stryker.config).replace(/^\.$/, "") : check.dir;
@@ -713,11 +721,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
         }
       }
       if (!placed) {
-        // lines the changed tests can reach come first: modules they import, then their own package, then the rest
-        const imported = importedBy(sb.root, ranTests);
-        const testPkgs = new Set(ranTests.map((t) => pkgOf(sb.root, t)));
-        const rank = (f: string) => (imported.has(f) ? 0 : testPkgs.has(pkgOf(sb.root, f)) ? 1 : 2);
-        const { pick, eligible, skipped } = mutantsFor(pool, o.mutants, rank);
+        const { pick, eligible, skipped } = mutantsFor(pool, o.mutants, ranker());
         if (pick.length) {
           if (!stepped) ui?.step("mutate", plural(eligible, "changed line"));
           stepped = true;
@@ -732,38 +736,55 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
         const limit = borrowed ? Math.max(30_000, 5 * run.ms) : Infinity;
         const target = ranTests.length ? ranTests : undefined;
         let runs = 0;
-        for (const c of queue) {
-          if (j.left() < 3000) {
-            j.gaps.push(`the budget ran out after ${runs} of ${queue.length} mutants`);
-            break;
+        const runAlone = async (cands: Cand[], cap: number) => {
+          for (const c of cands) {
+            if (j.left() < 3000) {
+              j.gaps.push(`the budget ran out after ${runs} of ${queue.length + filled.length} mutants`);
+              return;
+            }
+            const mu = c.swap!;
+            const orig = j.read(mu.file)!;
+            const text = orig.toString("utf8");
+            const mutated = text.slice(0, mu.a) + mu.text + text.slice(mu.b);
+            const undo = j.swap(new Map([[mu.file, Buffer.from(mutated)]]));
+            let r: Exec;
+            try {
+              if (j.read(mu.file)!.equals(orig)) throw new GreenError(`a mutant did not land in ${c.row.at}`);
+              r = await j.exec(target, cap);
+            } finally {
+              undo();
+            }
+            Object.assign(c.row, mutantResult(r));
+            runs++;
+            if (c.row.result === "killed") return;
           }
-          const mu = c.swap!;
-          const orig = j.read(mu.file)!;
-          const text = orig.toString("utf8");
-          const mutated = text.slice(0, mu.a) + mu.text + text.slice(mu.b);
-          const undo = j.swap(new Map([[mu.file, Buffer.from(mutated)]]));
-          let r: Exec;
-          try {
-            if (j.read(mu.file)!.equals(orig)) throw new GreenError(`a mutant did not land in ${c.row.at}`);
-            r = await j.exec(target, limit);
-          } finally {
-            undo();
-          }
-          Object.assign(c.row, mutantResult(r));
-          runs++;
-          if (c.row.result === "killed") break;
+        };
+        let filled: Cand[] = [];
+        await runAlone(queue, limit);
+        // an engine's mutants that decide nothing (no kill, fewer than the three survivors H4 needs) would leave the
+        // verdict weaker than green's own: green's mutator fills in on the changed lines they did not run on
+        const got = (k: string) => placed.cands.filter((c) => c.row.result === k).length;
+        if (borrowed && !got("killed") && got("survived") < 3 && runs < o.mutants && j.left() >= 3000) {
+          const tried = new Set(placed.cands.filter((c) => c.row.result !== undefined).map((c) => c.row.at));
+          filled = mutantsFor(pool, o.mutants, ranker())
+            .pick.filter((mu) => !tried.has(`${mu.file}:${mu.line}`))
+            .slice(0, o.mutants - runs)
+            .map((mu) => ({ row: { at: `${mu.file}:${mu.line}`, op: mu.op, filled: true as const }, swap: mu }));
+          placed.cands.push(...filled);
+          await runAlone(filled, Infinity);
         }
         // the clean tree has to pass again, or a "kill" above was the check being flaky
         const clean = runs ? await j.exec(target) : null;
         const sane = !!clean && classify(clean.rep, clean).cls === "pass";
         if (clean && !sane) j.gaps.push("the clean tree failed after the mutants ran, so the mutation result is not used");
         // an engine's rows stay whether or not green ran them; a built-in pick that never ran says nothing
-        const ran = placed.cands.filter((c) => borrowed || c.row.result !== undefined).map((c) => c.row);
+        const ran = placed.cands.filter((c) => (borrowed && !c.row.filled) || c.row.result !== undefined).map((c) => c.row);
         report.mutate = { engine: placed.engine, eligible: placed.eligible, ran, skipped: placed.skipped, sane, ms: Math.round(performance.now() - t) };
         evidence.mutants = mutantEvidence(ran, sane);
         const { killed } = evidence.mutants;
         const said = (["killed", "survived", "unreached", "other"] as const).map((k) => [k, ran.filter((m) => m.reported === k).length] as const).filter(([, n]) => n);
-        const engine = borrowed ? ` · ${placed.engine.name}${placed.engine.inferred ? " report" : ""} ${said.map(([k, n]) => `${n} ${k}`).join(", ") || "placed none"}` : "";
+        const own = ran.filter((m) => m.filled).length;
+        const engine = borrowed ? ` · ${placed.engine.name}${placed.engine.inferred ? " report" : ""} ${said.map(([k, n]) => `${n} ${k}`).join(", ") || "placed none"}${own ? `, then ${own} of green's own` : ""}` : "";
         ui?.result(`${killed ? `${killed} caught` : "none caught"} of ${runs}${engine} · ${secs(report.mutate.ms)}`, killed && sane ? undefined : "dim");
       } else if (stepped) ui?.result(`no mutant placed · ${secs(performance.now() - t)}`, "dim");
 

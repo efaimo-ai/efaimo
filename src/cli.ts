@@ -783,7 +783,7 @@ program
   .option("--cmd <command>", "the test check, as CI runs it (default: the package's test script, or pytest)")
   .option("--budget <seconds>", "time budget for every probe together", "300")
   .option("--mutants <n>", "most mutants to try on changed lines", "10")
-  .option("--mutation-report <file>", "use the mutants in a mutation-testing-report-schema JSON made elsewhere (StrykerJS, Stryker.NET, Stryker4s) in place of green's own")
+  .option("--mutation-report <file>", "use the mutants in a mutation-testing-report-schema JSON made elsewhere (StrykerJS, Stryker.NET, Stryker4s) before green's own")
   .option("--allow-network", "keep your proxy settings (by default the HTTP proxy variables point at a closed port, so clients that honor them cannot go out; raw sockets and DNS are not blocked, and this is not a firewall)")
   .option("--no-cache", "judge again even when this tree, check and engine were judged before")
   .option("--predicate <file>", "also write the verdict as an attestation predicate (type https://efaimo.com/green/v0)")
@@ -796,8 +796,9 @@ program
       "them. Variables whose names look like credentials are removed from the environment, and HOME, APPDATA and\n" +
       "the temp folder are moved into green's temporary folder.\n" +
       "Verdicts are kept in your cache folder (efaimo/green, or EFAIMO_GREEN_STORE), so the same tree is judged once.\n" +
-      "Mutants come from --mutation-report when given, else StrykerJS when the repository has it, else green's own. A mutant\n" +
-      "decides only after green ran it alone with the check; a --mutation-report result alone never does.\n" +
+      "Mutants come from --mutation-report when given, else StrykerJS when the repository has it, else green's own; when the\n" +
+      "first two decide nothing, green's own fill in on the changed lines they missed. A mutant decides only after green\n" +
+      "ran it alone with the check; a --mutation-report result alone never does.\n" +
       "In GitHub Actions it also writes check annotations and a step summary.\n" +
       "exit: 0 no hollow green, or nothing to check · 1 a hollow green · 2 the check is red, or green cannot judge it",
   )
