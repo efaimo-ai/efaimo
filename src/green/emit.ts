@@ -40,7 +40,7 @@ export function predicate(r: GreenReport) {
           }
         : null,
       // green's tripwires on changed lines: how many went off in one full run of the check, and whether it passed
-      reach: r.reach ? { tripped: r.reach.tripped.length, marked: r.reach.marked.length, refused: r.reach.refused, pass: r.reach.pass } : null,
+      reach: r.reach ? { tripped: r.reach.tripped.length, marked: r.reach.marked.length, refused: r.reach.refused, pass: r.reach.pass, control: r.reach.control } : null,
     },
     hints: r.hints ? { read: r.hints.read.length, found: r.hints.found.length } : null,
     witness: r.witness ? { runs: r.witness.runs, ok: r.witness.ok, failed: r.witness.failed, masked: r.witness.masked } : null,

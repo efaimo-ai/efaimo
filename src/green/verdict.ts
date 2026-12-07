@@ -9,7 +9,8 @@
  * unproven  the check can fail, but nothing yet showed it guards this change (G2)
  *
  * A mutant counts only once green has run it alone with the check, and a line
- * counts as unreached only once green's tripwire on it stayed silent. What an
+ * counts as unreached only once green's tripwire on it stayed silent while green's
+ * control tripwire, in the same run, went off. What an
  * engine (StrykerJS, a report made elsewhere) said is shown, and can only hold
  * back an accusation, never make one.
  */
@@ -50,8 +51,8 @@ export interface Evidence {
    * said a test reaches (it killed them, or names a test that ran them), whether or not green ran them.
    */
   mutants: { killed: number; survived: number; other: number; sane: boolean; reached?: number } | null;
-  /** green's tripwires on changed lines and one full run of the check with them in place: how many went off, and whether the run passed */
-  reach?: { tripped: number; marked: number; pass: boolean } | null;
+  /** green's tripwires on changed lines and one full run of the check with them in place: how many went off, whether the run passed, and whether the control went off */
+  reach?: { tripped: number; marked: number; pass: boolean; control?: boolean } | null;
 }
 
 /** The mutant evidence from report rows. Only `result` (green's own run) counts toward a verdict; an engine's word (`reported`, `covered`) only holds back H3. */
@@ -90,11 +91,12 @@ export function decide(e: Evidence): Verdict {
   const canFail = !!c && c.failed > 0;
   if (canFail && e.reverse?.cls === "assert" && e.reverse.stable) return { status: "solid", code: "G3", rule: "g3-rev-assert@1", level: 3 };
   if (canFail && e.mutants?.sane && e.mutants.killed > 0) return { status: "solid", code: "G3", rule: "g3-mutant-killed@1", level: 3 };
-  // no test reaches the change: tripwires on 3 or more changed lines stayed silent through a full run that passed,
-  // no engine says a test reaches one, and the mutants that ran (if any) left the clean tree passing
+  // no test reaches the change: tripwires on 3 or more changed lines stayed silent through a full run that passed while
+  // the control tripwire went off, no engine says a test reaches one, and the mutants that ran (if any) left the clean
+  // tree passing
   const w = e.reach;
   const m = e.mutants;
-  if (w?.pass && w.tripped >= 3 && w.marked === 0 && !m?.killed && !m?.reached && m?.sane !== false && e.reverse?.cls !== "assert") {
+  if (w?.pass && w.control && w.tripped >= 3 && w.marked === 0 && !m?.killed && !m?.reached && m?.sane !== false && e.reverse?.cls !== "assert") {
     return { status: "hollow", code: "H3", rule: "h3-unreached@1", level: 2 };
   }
   if (e.reverse?.cls === "pass" && e.reverse.stable && e.mutants?.sane && e.mutants.killed === 0 && e.mutants.survived >= 3) {

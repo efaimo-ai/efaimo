@@ -12,7 +12,7 @@ import { findStryker, loadReport, onChangedLines, parseReport, runStryker, stryk
 import { GreenError, runProc, type Proc } from "./proc.js";
 import { ADAPTERS, type Adapter, type FileResult, type RunReport } from "./runners.js";
 import { makeSandbox, type Sandbox } from "./sandbox.js";
-import { plant, readMarks, tripwireSpots } from "./tripwire.js";
+import { plant, readMarks, trip, trippable, tripwireSpots } from "./tripwire.js";
 import { decide, exitCode, mutantEvidence, RULES, type CanaryEvidence, type Evidence, type RevClass, type Verdict } from "./verdict.js";
 
 export interface GreenOptions {
@@ -80,7 +80,7 @@ export interface GreenReport {
     ms: number;
   } | null;
   /** green's tripwires on changed lines (`file:line`), the ones that went off in one full run of the check, the lines where none could go, and whether that run passed */
-  reach: { tripped: string[]; marked: string[]; refused: number; pass: boolean; ms: number } | null;
+  reach: { tripped: string[]; marked: string[]; refused: number; pass: boolean; control: boolean; ms: number } | null;
   verdict: Verdict & { reason: string };
   gaps: string[];
   replay: string;
@@ -560,16 +560,15 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     const folders = [...new Set(tests.map((t) => path.posix.dirname(t)))];
     const spots: Array<{ folder: string; sibling: string; control: boolean }> = folders.map((f) => ({ folder: f, sibling: tests.find((t) => path.posix.dirname(t) === f)!, control: false }));
     const anyReached = folders.some((f) => reachedFiles.some((r) => path.posix.dirname(r) === f));
-    if (!anyReached && reachedFiles.length) {
-      const near = [...tests, ...sources][0] ?? "";
-      const score = (p: string) => {
-        let k = 0;
-        while (k < p.length && p[k] === near[k]) k++;
-        return k;
-      };
-      const pick = [...reachedFiles].sort((a, b) => score(b) - score(a) || (a < b ? -1 : 1))[0]!;
-      spots.push({ folder: path.posix.dirname(pick), sibling: pick, control: true });
-    }
+    // the reached test file nearest the change: the control canary's sibling, and later the tripwire control's
+    const near = [...tests, ...sources][0] ?? "";
+    const score = (p: string) => {
+      let k = 0;
+      while (k < p.length && p[k] === near[k]) k++;
+      return k;
+    };
+    const nearest = [...reachedFiles].sort((a, b) => score(b) - score(a) || (a < b ? -1 : 1))[0];
+    if (!anyReached && nearest) spots.push({ folder: path.posix.dirname(nearest), sibling: nearest, control: true });
     const planted = spots.map((s) => ({ ...s, ...adapter.canary(s.sibling, nonce, sb.root) }));
     ui?.step("canary", `${planted.length} planted${planted.length > 1 ? ", 1 per folder" : ""}`);
     const restore = j.swap(new Map(planted.map((p) => [p.file, Buffer.from(p.body)])));
@@ -774,7 +773,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
       if (!m?.killed && !m?.reached && m?.sane !== false && evidence.reverse?.cls !== "assert") {
         // shortcut: Python lines take no tripwire yet, so a Python change never gets H3; give them one when a Python H3 case needs it
         const wires = [...pool]
-          .filter(([f]) => !f.endsWith(".py") && !f.endsWith(".d.ts"))
+          .filter(([f]) => trippable(f))
           .map(([file, { text }]) => ({ file, text, ...tripwireSpots(text, live.filter((l) => l.file === file).map((l) => l.line)) }));
         const tripped = wires.flatMap((w) => w.spots.map((s) => `${w.file}:${s.line}`));
         if (tripped.length < 3) {
@@ -785,7 +784,11 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
           const t2 = performance.now();
           const marks = path.join(sb.scratch, "tripwires.txt");
           fs.rmSync(marks, { force: true });
-          const undo = j.swap(new Map(wires.filter((w) => w.spots.length).map((w) => [w.file, Buffer.from(plant(w.text, w.file, w.spots, marks))])));
+          fs.rmSync(`${marks}.d`, { recursive: true, force: true });
+          // the control: a passing test of green's own beside the reached test file nearest the change, tripping the mark
+          // "control" in the same run; a silent tripwire counts only once the channel is seen working
+          const ctl = nearest && adapter.id !== "pytest" ? adapter.canary(nearest, nonce, sb.root, trip(marks, "control")) : null;
+          const undo = j.swap(new Map([...wires.filter((w) => w.spots.length).map((w) => [w.file, Buffer.from(plant(w.text, w.file, w.spots, marks))] as const), ...(ctl ? [[ctl.file, Buffer.from(ctl.body)] as const] : [])]));
           let r: Exec;
           try {
             r = await j.exec();
@@ -794,11 +797,13 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
           }
           const hit = readMarks(marks);
           const pass = !r.failedStep && !r.timedOut && classify(r.rep, r).cls === "pass";
+          const control = hit.has("control");
           const marked = tripped.filter((x) => hit.has(x));
-          report.reach = { tripped, marked, refused: live.length - tripped.length, pass, ms: Math.round(performance.now() - t2) };
-          evidence.reach = { tripped: tripped.length, marked: marked.length, pass };
+          report.reach = { tripped, marked, refused: live.length - tripped.length, pass, control, ms: Math.round(performance.now() - t2) };
+          evidence.reach = { tripped: tripped.length, marked: marked.length, pass, control };
           if (!pass) j.gaps.push("the check failed with green's tripwires in place, so whether a test reaches the changed lines is unknown");
-          ui?.result(`${!pass ? "the check failed with them in place" : marked.length ? `${marked.length} went off` : "none went off in a full run"} · ${secs(report.reach.ms)}`, pass && !marked.length ? undefined : "dim");
+          else if (!control) j.gaps.push("green's control tripwire, in a passing test of its own, did not go off, so the tripwire channel was not seen working and no changed line counts as unreached");
+          ui?.result(`${!pass ? "the check failed with them in place" : marked.length ? `${marked.length} went off` : control ? "none went off in a full run" : "none went off, nor did the control"} · ${secs(report.reach.ms)}`, pass && control && !marked.length ? undefined : "dim");
         }
       }
     }

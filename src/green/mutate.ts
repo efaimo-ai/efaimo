@@ -4,9 +4,27 @@
  * operator it finds; lines that cannot hold behaviour are skipped (the arid rule).
  */
 
-/** What each character is: 0 code, 1 inside a string or template literal, 2 inside a comment. */
+/**
+ * What each character is: 0 code, 1 inside a string or template literal, 2 inside a comment,
+ * 3 the `${` and `}` around a template's expression. A template's expressions are code, and a
+ * template inside one of them is followed to its own end, however deep.
+ */
 export function codeMask(src: string, python = false): Uint8Array {
   const m = new Uint8Array(src.length);
+  const depth: number[] = []; // one entry per open `${`: how many braces are open inside it
+  // template text from `from` (just past a backtick or an expression's `}`) to the closing backtick or the next `${`
+  const text = (from: number): number => {
+    let j = from;
+    while (j < src.length && src[j] !== "`" && !(src[j] === "$" && src[j + 1] === "{")) j += src[j] === "\\" ? 2 : 1;
+    if (j >= src.length || src[j] === "`") {
+      const end = Math.min(src.length, j + 1);
+      m.fill(1, from, end);
+      return end;
+    }
+    m.fill(1, from, j).fill(3, j, j + 2);
+    depth.push(0);
+    return j + 2;
+  };
   let i = 0;
   while (i < src.length) {
     const c = src[i];
@@ -29,11 +47,25 @@ export function codeMask(src: string, python = false): Uint8Array {
       i = end;
       continue;
     }
-    if (c === '"' || c === "'" || (!python && c === "`")) {
+    if (!python && c === "`") {
+      m[i] = 1;
+      i = text(i + 1);
+      continue;
+    }
+    if (depth.length && (c === "{" || c === "}")) {
+      if (c === "{") depth[depth.length - 1]!++;
+      else if (depth[depth.length - 1]!-- === 0) {
+        depth.pop();
+        m[i] = 3;
+        i = text(i + 1);
+        continue;
+      }
+    }
+    if (c === '"' || c === "'") {
       let j = i + 1;
       while (j < src.length && src[j] !== c) {
         if (src[j] === "\\") j++;
-        else if (c !== "`" && src[j] === "\n") break;
+        else if (src[j] === "\n") break;
         j++;
       }
       const end = Math.min(src.length, j + 1);

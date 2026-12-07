@@ -95,7 +95,8 @@ const T = { timeout: 120_000 };
 // spawns or by a test that notices nothing, and an engine or a report said no test reaches them.
 const LAB_BASE = 'export function label(n) {\n  return "x";\n}\n';
 const LAB = 'export function label(n) {\n  if (n === 0) return "zero";\n  if (n > 9) return "many";\n  return n < 0 ? "neg" : "some";\n}\n';
-const T0 = `import { test, expect } from "vitest";\ntest("a", () => expect(1).toBe(1));\n`;
+const VT = 'import { test, expect } from "vitest";\n';
+const T0 = `${VT}test("a", () => expect(1).toBe(1));\n`;
 const RUN = 'import { label } from "./lab.mjs";\nfor (const n of [0, 5, 20, -1]) console.log(label(n));\n';
 const T_CHILD = `import { test, expect } from "vitest";\nimport { execFileSync } from "node:child_process";\nimport { fileURLToPath } from "node:url";\ntest("a", () => expect(1).toBe(1));\ntest("cli runs", () => { const out = execFileSync(process.execPath, [fileURLToPath(new URL("./run.mjs", import.meta.url))], { encoding: "utf8" }); expect(out.length).toBeGreaterThan(0); });\n`;
 const T_INPROC = `import { test, expect } from "vitest";\nimport { label } from "./lab.mjs";\ntest("a", () => expect(1).toBe(1));\ntest("label runs", () => { for (const n of [0, 5, 20, -1]) label(n); expect(true).toBe(true); });\n`;
@@ -272,7 +273,7 @@ describe("green zoo: vitest", () => {
     z.commit({ "src/label.ts": UNREACHED });
     const r = await judge(z.dir);
     expect([r.verdict.status, r.verdict.code, r.verdict.rule], r.verdict.reason).toEqual(["hollow", "H3", "h3-unreached@1"]);
-    expect(r.reach).toMatchObject({ tripped: ["src/label.ts:1", "src/label.ts:2", "src/label.ts:3", "src/label.ts:4"], marked: [], refused: 0, pass: true });
+    expect(r.reach).toMatchObject({ tripped: ["src/label.ts:1", "src/label.ts:2", "src/label.ts:3", "src/label.ts:4"], marked: [], refused: 0, pass: true, control: true });
     expect(r.verdict.reason).toBe("no test reaches the changed lines src/label.ts:1-4: none of the 4 tripwires green put on them went off in a full run of npm test");
     // line 1 holds no operator, so it takes a tripwire and no mutant
     expect(r.mutate?.ran.map((m) => [m.at, m.result])).toEqual([2, 3, 4].map((n) => [`src/label.ts:${n}`, "survived"]));
@@ -285,6 +286,53 @@ describe("green zoo: vitest", () => {
     expect([r.verdict.status, r.verdict.code], r.verdict.reason).toEqual(["unproven", "G2"]);
     expect(r.reach).toBeNull();
     expect(r.gaps).toContain("only 1 of the 4 changed lines can take a tripwire, so green cannot show whether a test reaches them");
+  });
+
+  // the second check's three false H3 shapes: each test runs the changed lines, and each stays unproven
+  it("no H3 on JSX text in a .tsx file: markup takes no tripwire", T, async () => {
+    const H = "export function h(t: unknown, p: unknown, ...c: unknown[]) {\n  return { t, p, c };\n}\n";
+    const note = (a: string, b: string, c: string) => `/** @jsxRuntime classic */\n/** @jsx h */\nimport { h } from "./h";\nexport function Note() {\n  const el = <p>\n    Price&nbsp;\n    ${a}&nbsp;\n    ${b}&nbsp;\n    ${c}\n  </p>;\n  return el;\n}\n`;
+    const z = zoo({ "package.json": PKG("vitest run"), "src/a.test.ts": T0, "src/h.ts": H, "src/Note.tsx": note("9", "EUR", "net"), "src/Note.test.ts": VT + 'import { Note } from "./Note";\ntest("note", () => expect(1).toBe(1));\n' });
+    z.commit({ "src/Note.tsx": note("10", "USD", "only"), "src/Note.test.ts": VT + 'import { Note } from "./Note";\ntest("note renders", () => expect(Note().t).toBe("p"));\n' });
+    const r = await judge(z.dir);
+    expect([r.verdict.status, r.verdict.code], r.verdict.reason).toEqual(["unproven", "G2"]);
+    expect(r.reach).toBeNull();
+  });
+
+  it("no H3 on the text lines of a template inside another template's ${}", T, async () => {
+    const f = (a: string, b: string, c: string) => `export function list(items) {\n  return \`<ul>\${items.map((i) => \`\n    <li>\${i}</li>;\n    ${a};\n    ${b};\n    ${c}\n  \`).join("")}</ul>\`;\n}\n`;
+    const z = zoo({ "package.json": PKG("vitest run"), "src/a.test.ts": T0, "src/l.mjs": f("one", "two", "three") });
+    z.commit({ "src/l.mjs": f("uno", "dos", "tres"), "src/l.test.ts": VT + 'import { list } from "./l.mjs";\ntest("list", () => expect(list(["a"])).toContain("<ul>"));\n' });
+    const r = await judge(z.dir);
+    expect([r.verdict.status, r.verdict.code], r.verdict.reason).toEqual(["unproven", "G2"]);
+    expect(r.reach).toBeNull();
+  });
+
+  it("no H3 when a test stubs fs.appendFileSync: the other channel still records the lines it runs", T, async () => {
+    const f = (a: string, b: number) => `import fs from "node:fs";\nexport function save(path, rows) {\n  const body = rows.join("${a}");\n  const size = body.length + ${b};\n  fs.appendFileSync(path, body);\n  return size;\n}\n`;
+    const t = VT + 'import fs from "node:fs";\nimport { vi } from "vitest";\nimport { save } from "./log.mjs";\ntest("save writes", () => { const spy = vi.spyOn(fs, "appendFileSync").mockImplementation(() => {}); save("x.txt", ["a", "b"]); expect(spy).toHaveBeenCalled(); spy.mockRestore(); });\n';
+    const z = zoo({ "package.json": PKG("vitest run"), "src/a.test.ts": T0, "src/log.mjs": f(";", 1) });
+    z.commit({ "src/log.mjs": f(",", 0).replace("body);", "body + 1);"), "src/log.test.ts": t });
+    const r = await judge(z.dir);
+    expect([r.verdict.status, r.verdict.code], r.verdict.reason).toEqual(["unproven", "G2"]);
+    expect(r.reach).toMatchObject({ tripped: ["src/log.mjs:3", "src/log.mjs:4", "src/log.mjs:5"], marked: ["src/log.mjs:3", "src/log.mjs:4", "src/log.mjs:5"], pass: true, control: true });
+  });
+
+  it("no H3 when green's control tripwire stays silent too: a setup that stubs every write of node:fs", T, async () => {
+    const setup = 'import fs from "node:fs";\nimport { vi } from "vitest";\nvi.spyOn(fs, "appendFileSync").mockImplementation(() => {});\nvi.spyOn(fs, "mkdirSync").mockImplementation(() => undefined);\n';
+    const z = zoo({
+      "package.json": PKG("vitest run"),
+      "vitest.config.ts": 'export default { test: { setupFiles: ["./setup.ts"] } };\n',
+      "setup.ts": setup,
+      "src/fmt.ts": "export const fmt = (n: number) => String(n);\n",
+      "src/fmt.test.ts": `import { test, expect } from "vitest";\nimport { fmt } from "./fmt";\ntest("fmt", () => expect(fmt(1)).toBe("1"));\n`,
+    });
+    z.commit({ "src/label.ts": UNREACHED });
+    const r = await judge(z.dir);
+    // the same tree as the H3 case above: with the channel unproven, a silent tripwire accuses nothing
+    expect([r.verdict.status, r.verdict.code], r.verdict.reason).toEqual(["unproven", "G2"]);
+    expect(r.reach).toMatchObject({ marked: [], pass: true, control: false });
+    expect(r.gaps).toContain("green's control tripwire, in a passing test of its own, did not go off, so the tripwire channel was not seen working and no changed line counts as unreached");
   });
 
   it("a report whose mutants have no replacement does not stop the mutants: green says so and places its own", T, async () => {

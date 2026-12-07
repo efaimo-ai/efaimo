@@ -14,7 +14,7 @@ import { decide, exitCode, mutantEvidence, type Evidence } from "../src/green/ve
 import { PrettyUi, wrap } from "../src/green/render.js";
 import { spans, toConfirm, type GreenReport } from "../src/green/green.js";
 import { findStryker, loadReport, mapStatus, onChangedLines, parseReport, strykerRanges, type Reported } from "../src/green/engine.js";
-import { plant, readMarks, tripwireSpots } from "../src/green/tripwire.js";
+import { plant, readMarks, trip, trippable, tripwireSpots } from "../src/green/tripwire.js";
 
 const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "mutation-report", "stryker.json");
 
@@ -65,8 +65,8 @@ describe("green verdict rules", () => {
     expect(decide(ev({ reverse: { cls: "load", stable: true }, mutants: { killed: 0, survived: 5, other: 0, sane: true } })).code).toBe("G2");
   });
 
-  it("H3 only on green's own tripwires: three or more on changed lines, none went off, and the run with them passed", () => {
-    const silent = { tripped: 3, marked: 0, pass: true };
+  it("H3 only on green's own tripwires: three or more on changed lines, none went off, the control did, and the run with them passed", () => {
+    const silent = { tripped: 3, marked: 0, pass: true, control: true };
     const v = decide(ev({ reach: silent }));
     expect([v.status, v.code, v.rule, v.level, exitCode(v)]).toEqual(["hollow", "H3", "h3-unreached@1", 2, 1]);
     // before H4: the tests pass on the base too, and the reason is that nothing reaches the lines
@@ -77,6 +77,9 @@ describe("green verdict rules", () => {
     expect(decide(ev({ ...h4, reach: { ...silent, marked: 1 } })).code).toBe("H4");
     expect(decide(ev({ reach: { ...silent, tripped: 2 } })).code).toBe("G2");
     expect(decide(ev({ reach: { ...silent, pass: false } })).code).toBe("G2");
+    // the control tripwire did not go off, or no control was planted: the channel was not seen working
+    expect(decide(ev({ reach: { ...silent, control: false } })).code).toBe("G2");
+    expect(decide(ev({ ...h4, reach: { tripped: 3, marked: 0, pass: true } })).code).toBe("H4");
     // an engine says a test reaches one, the reverse probe failed on an assertion, or the clean tree failed after the mutants
     expect(decide(ev({ reach: silent, mutants: { killed: 0, survived: 3, other: 0, sane: true, reached: 1 } })).code).toBe("G2");
     expect(decide(ev({ reverse: { cls: "assert", stable: false }, reach: silent })).code).toBe("G2");
@@ -98,7 +101,7 @@ describe("green verdict rules", () => {
     const ranOne = rows.map((m, i) => (i === rows.findIndex((x) => x.reported === "killed") ? { ...m, result: "killed" } : m));
     expect(decide(ev({ mutants: mutantEvidence(ranOne, true) })).rule).toBe("g3-mutant-killed@1");
     // an engine's claim that a test reaches a line holds H3 back, counted on every row, whether green ran it or not
-    const silent = { tripped: 3, marked: 0, pass: true };
+    const silent = { tripped: 3, marked: 0, pass: true, control: true };
     const survived = [1, 2, 3].map((n) => ({ at: `a.ts:${n}`, reported: "unreached", result: "survived" }));
     expect(decide(ev({ reach: silent, mutants: mutantEvidence(survived, true) })).code).toBe("H3");
     expect(decide(ev({ reach: silent, mutants: mutantEvidence([...survived, { reported: "killed" }], true) })).code).toBe("G2");
@@ -220,6 +223,15 @@ describe("green mutation", () => {
     const s = `log("a === b") // x === y`;
     expect(mutateLine(s, mask(s))).toBeNull();
     expect(mutateLine(`  return total + 1;`, mask(`  return total + 1;`))?.text).toBe(`  return undefined;`);
+  });
+
+  it("reads a template inside another template's ${} to its own end: its text is never mutated, its code and the code after it are", () => {
+    const text = 'const html = `<ul>${items.map((i) => `\n  <li>${a === b}</li> a === b\n`).filter((i) => i !== "").join("")}</ul>`;\n';
+    const { pick } = mutantsFor(new Map([["t.ts", { text, lines: [2, 3] }]]), 5);
+    expect(pick.map((m) => [m.line, m.text])).toEqual([
+      [2, "  <li>${a !== b}</li> a === b"],
+      [3, '`).filter((i) => i === "").join("")}</ul>`;'],
+    ]);
   });
 
   it("mutates Python with Python's own operators", () => {
@@ -346,6 +358,10 @@ describe("green tripwires", () => {
     expect(at('export const label = (n) =>\n  n === 0 ? "zero"\n  : n > 9 ? "many"\n  : n < 0 ? "neg" : "some";\n')).toEqual([1]);
     expect(at("if (x)\n  foo();\nelse\n  bar();\nfor (let i = 0;\n  i < 3;\n  i++) baz();\n")).toEqual([1, 5]);
     expect(at("const s = `a\n${b}\nc`;\nfoo();\n")).toEqual([1, 4]);
+    // a template inside another template's ${} (the second check's t2b): its text lines are not code
+    expect(at('export function list(items) {\n  return `<ul>${items.map((i) => `\n    <li>${i}</li>;\n    uno;\n    dos;\n    tres\n  `).join("")}</ul>`;\n}\n')).toEqual([1, 2]);
+    // a line inside a template's ${} is in an expression, though a function body there takes statements; a template may start a statement
+    expect(at('foo();\n`${\nbar()\n}`;\nconst s = `${items.map((i) => {\n  const x = i * 2;\n  return x;\n}).join("")}`;\n')).toEqual([1, 2, 5, 6, 7]);
     // a class body, an object literal, a type: only the blocks inside a method or a function
     expect(at("export class A extends mixin(B) {\n  x = 1;\n  foo(): number {\n    return this.x;\n  }\n}\n")).toEqual([1, 4]);
     expect(at("const o = {\n  a: 1,\n  b() {\n    return 2;\n  },\n};\nfoo();\n")).toEqual([1, 4, 7]);
@@ -354,6 +370,11 @@ describe("green tripwires", () => {
     expect(at("switch (x) {\n  case 1:\n    a();\n    b();\n}\ndo {\n  c();\n}\nwhile (x);\n")).toEqual([1, 4, 6, 7]);
     // brackets that do not balance once strings and comments are set aside (a regular expression here): none in that file
     expect(at("const r = /[(]/;\nfoo();\nbar();\n")).toEqual([]);
+  });
+
+  it("go only into plain JavaScript and TypeScript modules, never into markup", () => {
+    expect(["a.js", "a.mjs", "a.cjs", "a.ts", "a.mts", "a.cts"].filter(trippable)).toHaveLength(6);
+    expect(["a.jsx", "a.tsx", "a.vue", "a.svelte", "a.astro", "a.d.ts", "a.d.mts", "a.py", "a.json"].filter(trippable)).toEqual([]);
   });
 
   it("record each line any process of the check runs, in ESM and CommonJS, and no line moves", () => {
@@ -368,12 +389,28 @@ describe("green tripwires", () => {
       // a child process that inherits nothing of green's environment, and runs line 2 only
       expect(execFileSync(process.execPath, [path.join(dir, "run.mjs")], { env: {}, encoding: "utf8" }).trim()).toBe("zero");
       expect([...readMarks(marks)]).toEqual(["src/lab.mjs:2"]);
-      fs.rmSync(marks);
+      const clear = () => {
+        fs.rmSync(marks, { force: true });
+        fs.rmSync(`${marks}.d`, { recursive: true, force: true });
+      };
+      clear();
       const cjs = lab + "module.exports = label;\n";
       fs.writeFileSync(path.join(dir, "lab.cjs"), plant(cjs, "src/lab.cjs", tripwireSpots(cjs, [2, 3, 4]).spots, marks));
       expect(execFileSync(process.execPath, ["-e", "console.log(require('./lab.cjs')(20))"], { cwd: dir, encoding: "utf8" }).trim()).toBe("many");
       expect([...readMarks(marks)].sort()).toEqual(["src/lab.cjs:2", "src/lab.cjs:3"]);
       expect(readMarks(path.join(dir, "none.txt")).size).toBe(0);
+      // a test that stubs appendFileSync (the second check's t7b) leaves the other channel; stubbing both silences the
+      // marks, never the line, and the control (the same statement) is silenced with them
+      const stubbed = (names: string[]) => {
+        clear();
+        const run = `const fs = require("node:fs"); for (const n of ${JSON.stringify(names)}) fs[n] = () => { throw new Error("stubbed"); }; ${trip(marks, "control")}console.log(require("./lab.cjs")(0));`;
+        expect(execFileSync(process.execPath, ["-e", run], { cwd: dir, encoding: "utf8" }).trim()).toBe("zero");
+        return [...readMarks(marks)].sort();
+      };
+      expect(stubbed(["appendFileSync"])).toEqual(["control", "src/lab.cjs:2"]);
+      expect(fs.existsSync(marks)).toBe(false);
+      expect(stubbed(["mkdirSync"])).toEqual(["control", "src/lab.cjs:2"]);
+      expect(stubbed(["appendFileSync", "mkdirSync"])).toEqual([]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

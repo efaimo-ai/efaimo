@@ -1,13 +1,17 @@
 /**
  * Tripwires: green's own proof that no test reaches a changed line (H3). At the
  * start of each changed JavaScript or TypeScript line where a statement can
- * start, green puts a statement that appends the line's name to a file, then runs
- * the whole check once. The file's path is written into the statement, so every
- * process of the check (a worker, a child process a test spawns) writes there
- * without inheriting anything. A line whose name never lands in the file was
- * reached by no process of the check. No engine's coverage stands in for this.
+ * start, green puts a statement that records the line's name two ways (a line
+ * appended to a file, and a directory made in a folder beside it), then runs the
+ * whole check once. The paths are written into the statement, so every process of
+ * the check (a worker, a child process a test spawns) writes there without
+ * inheriting anything. A line whose name lands in neither was reached by no
+ * process of the check, provided the control mark, made in the same run by a
+ * passing test of green's own, landed: that shows the channel worked. No engine's
+ * coverage stands in for this.
  */
 import fs from "node:fs";
+import path from "node:path";
 import { codeMask } from "./mutate.js";
 
 // what an open bracket is: a block ("b"), a class body ("c"), a type ("t"), any other brace ("o"), a paren or a bracket
@@ -17,6 +21,14 @@ type Open = "b" | "c" | "t" | "o" | "(" | "[";
 const BLOCK = /(?:\)(?:\s*:\s*[^;{}()=\s][^;{}()=]*)?|=>|\b(?:else|try|catch|finally|do|static)|\b(?:namespace|module)\s+[\w.]+)\s*$/;
 // a line that starts like this continues something, or cannot follow a statement
 const NO_START = /^(?:[.)\],?:+\-*\/%=<>&|^!~#}]|(?:else|catch|finally|case|default|in|instanceof|as|satisfies|extends|implements)\b)/;
+
+/**
+ * Whether a file can take tripwires: plain JavaScript and TypeScript modules.
+ * shortcut: JSX, TSX, .vue, .svelte and .astro mix markup into code, and a line of markup after a ";" reads as a statement start, so those files take none; parse the markup when H3 is needed there
+ */
+export function trippable(file: string): boolean {
+  return /\.[cm]?[jt]s$/.test(file) && !/\.d\.[cm]?ts$/.test(file);
+}
 
 function braceKind(head: string, outer: Open | undefined): Open {
   if (outer === "t" || /^\s*(?:export\s+)?(?:declare\b|(?:const\s+)?(?:type|interface|enum)\b)/.test(head)) return "t";
@@ -50,6 +62,12 @@ export function tripwireSpots(text: string, lines: number[]): { spots: Array<{ l
       if (want.has(line)) ctx.set(line, { top: stack.at(-1), last, closed, inside: mask[k] !== 0 });
       continue;
     }
+    if (mask[k] === 3) {
+      // a template's "${" opens an expression, where no statement starts, until its "}"
+      if (c === "{") stack.push("o");
+      else if (c === "}" && stack.pop() !== "o") return { spots: [], refused: lines.length };
+      continue;
+    }
     if (mask[k] !== 0 || /\s/.test(c)) continue;
     if (c === "{") {
       const from = Math.max(headAt, k - 400);
@@ -77,29 +95,41 @@ export function tripwireSpots(text: string, lines: number[]): { spots: Array<{ l
     while (text[at] === " " || text[at] === "\t") at++;
     const rest = text.slice(at, at + 40);
     const after = x.last === "" || x.last === ";" || x.last === "{" || (x.last === "}" && x.closed === "b" && !/^(?:[([`]|while\b)/.test(rest));
-    // shortcut: JSX text is read as code, so a line of JSX text after a ";" or a block's "}" can take a tripwire that renders as text; tell JSX apart when a .jsx or .tsx case needs it
     if (!x.inside && (x.top === undefined || x.top === "b") && after && mask[at] !== 2 && !NO_START.test(rest)) spots.push({ line: ln, at });
   }
   return { spots, refused: lines.length - spots.length };
 }
 
-/** `text` with a tripwire at each spot, each one appending `<file>:<line>` to `marks`. No line moves. */
+/**
+ * One statement, on one line, that records `id` two ways: a line appended to `marks`
+ * and a directory made in `<marks>.d`. A test that stubs one write does not silence
+ * the other, and neither write can throw into the line it stands on.
+ */
+export function trip(marks: string, id: string): string {
+  // shortcut: Node older than 22.3 has no getBuiltinModule, so no mark lands, the control's neither, and H3 never fires there; fall back to require or import when such a check needs H3
+  const fsm = `process.getBuiltinModule("node:fs")`;
+  return `try { ${fsm}.mkdirSync(${JSON.stringify(path.join(`${marks}.d`, encodeURIComponent(id)))}, { recursive: true }); } catch {} try { ${fsm}.appendFileSync(${JSON.stringify(marks)}, ${JSON.stringify(`${id}\n`)}); } catch {} `;
+}
+
+/** `text` with a tripwire at each spot, each one recording `<file>:<line>`. No line moves. */
 export function plant(text: string, file: string, spots: Array<{ line: number; at: number }>, marks: string): string {
   let out = "";
   let from = 0;
   for (const s of [...spots].sort((x, y) => x.at - y.at)) {
-    // shortcut: on Node older than 22.3 getBuiltinModule is missing and the tripwire throws, so a reached line fails its test unless the test swallows the error; check the check's own Node when that case comes up
-    out += text.slice(from, s.at) + `process.getBuiltinModule("node:fs").appendFileSync(${JSON.stringify(marks)}, ${JSON.stringify(`${file}:${s.line}\n`)}); `;
+    out += text.slice(from, s.at) + trip(marks, `${file}:${s.line}`);
     from = s.at;
   }
   return out + text.slice(from);
 }
 
-/** The lines whose tripwire went off. */
+/** The marks that landed, read from either channel. */
 export function readMarks(marks: string): Set<string> {
-  try {
-    return new Set(fs.readFileSync(marks, "utf8").split("\n").filter(Boolean));
-  } catch {
-    return new Set();
-  }
+  const read = (f: () => string[]): string[] => {
+    try {
+      return f();
+    } catch {
+      return [];
+    }
+  };
+  return new Set([...read(() => fs.readFileSync(marks, "utf8").split("\n").filter(Boolean)), ...read(() => fs.readdirSync(`${marks}.d`).map(decodeURIComponent))]);
 }
