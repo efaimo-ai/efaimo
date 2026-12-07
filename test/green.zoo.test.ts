@@ -7,7 +7,7 @@
  */
 import { afterAll, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, execSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -23,7 +23,7 @@ afterAll(() => {
 
 type Files = Record<string, string | null>;
 
-function zoo(base: Files, opts: { vitest?: boolean } = {}) {
+function zoo(base: Files, opts: { vitest?: boolean; install?: string[] } = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "green-zoo-")));
   made.push(dir);
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=zoo", "-c", "user.email=zoo@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], { cwd: dir, encoding: "utf8" });
@@ -43,6 +43,8 @@ function zoo(base: Files, opts: { vitest?: boolean } = {}) {
     fs.mkdirSync(path.join(dir, "node_modules"));
     fs.symlinkSync(VITEST, path.join(dir, "node_modules", "vitest"), "junction");
   }
+  // from the npm registry, into this folder only
+  if (opts.install) execSync(`npm install --no-save --no-audit --no-fund --loglevel=error ${opts.install.join(" ")}`, { cwd: dir, stdio: "pipe" });
   git("add", "-A");
   git("commit", "-qm", "base");
   return {
@@ -143,6 +145,35 @@ describe("green zoo: vitest", () => {
     expect(r.mutate?.ran.map((m) => m.result)).toEqual(["survived", "survived", "survived"]);
   });
 
+  it("a report made elsewhere: its claimed kill counts only once green runs it, and here the check misses it", T, async () => {
+    const head = 'export const fmt = (n: number) => String(n);\nexport function label(n: number) {\n  if (n === 0) return "zero";\n  if (n > 9) return "many";\n  return n < 0 ? "neg" : "some";\n}\n';
+    const test1 = `import { test, expect } from "vitest";\nimport { fmt } from "./fmt";\ntest("fmt", () => expect(fmt(1)).toBe("1"));\n`;
+    const z = zoo({ "package.json": PKG("vitest run"), "src/fmt.ts": "export const fmt = (n: number) => String(n);\n", "src/fmt.test.ts": test1 });
+    z.commit({ "src/fmt.ts": head, "src/fmt.test.ts": test1 + `test("fmt 2", () => expect(fmt(2)).toBe("2"));\n` });
+    const at = (line: number, c1: number, c2: number) => ({ start: { line, column: c1 }, end: { line, column: c2 } });
+    const mutants = [
+      { id: "1", mutatorName: "EqualityOperator", replacement: "n !== 0", location: at(3, 7, 14), status: "Killed" },
+      { id: "2", mutatorName: "EqualityOperator", replacement: "n >= 9", location: at(4, 7, 12), status: "Survived" },
+      { id: "3", mutatorName: "EqualityOperator", replacement: "n <= 0", location: at(5, 10, 15), status: "Survived" },
+      { id: "4", mutatorName: "StringLiteral", replacement: '""', location: at(3, 23, 29), status: "Survived" },
+      { id: "5", mutatorName: "ArrowFunction", replacement: "() => undefined", location: at(1, 20, 44), status: "Killed" },
+    ];
+    const file = path.join(fs.realpathSync(os.tmpdir()), `green-report-${process.pid}.json`);
+    made.push(file);
+    const json = { schemaVersion: "2", thresholds: { high: 80, low: 60 }, files: { "src/fmt.ts": { language: "typescript", source: head, mutants } }, framework: { name: "StrykerJS", version: "10.1.1" } };
+    fs.writeFileSync(file, JSON.stringify(json));
+    const r = await judge(z.dir, { mutationReport: file });
+    expect([r.verdict.code, r.reverse?.cls]).toEqual(["H4", "pass"]);
+    expect(r.mutate?.engine).toEqual({ name: "StrykerJS", version: "10.1.1", inferred: true });
+    // line 1 did not change, so its mutant is not the change's; the claimed kill on line 3 runs first and stays green
+    expect(r.mutate?.ran.map((m) => [m.at, m.reported, m.result])).toEqual([
+      ["src/fmt.ts:3", "killed", "survived"],
+      ["src/fmt.ts:4", "survived", "survived"],
+      ["src/fmt.ts:5", "survived", "survived"],
+      ["src/fmt.ts:3", "survived", "survived"],
+    ]);
+  });
+
   it("red is not judged", T, async () => {
     const z = zoo({ "package.json": PKG("vitest run"), "src/a.test.ts": `import { test, expect } from "vitest";\ntest("a", () => expect(1).toBe(1));\n` });
     z.commit({ "src/a.test.ts": `import { test, expect } from "vitest";\ntest("a", () => expect(1).toBe(2));\n` });
@@ -220,6 +251,42 @@ describe("green zoo: what green remembers", () => {
 
     const fresh = await judge(z.dir, { cache: false });
     expect([fresh.cache?.hit, fresh.replay, fresh.verdict.rule]).toEqual([false, first.replay, "g3-rev-assert@1"]);
+  });
+});
+
+// One real StrykerJS run, with @stryker-mutator/core and its vitest runner fetched from the npm registry into the
+// zoo folder: slow and online, so it runs only with EFAIMO_GREEN_STRYKER=1.
+describe.skipIf(process.env.EFAIMO_GREEN_STRYKER !== "1")("green zoo: StrykerJS from the npm registry", () => {
+  it("H3 from StrykerJS's coverage, then solid from a kill it placed and green ran alone", { timeout: 900_000 }, async () => {
+    const z = zoo(
+      {
+        "package.json": PKG("vitest run"),
+        "stryker.config.json": JSON.stringify({ testRunner: "vitest", concurrency: 4 }) + "\n",
+        "src/fmt.ts": "export const fmt = (n: number) => String(n);\n",
+        "src/fmt.test.ts": `import { test, expect } from "vitest";\nimport { fmt } from "./fmt";\ntest("fmt", () => expect(fmt(1)).toBe("1"));\n`,
+      },
+      { vitest: false, install: ["@stryker-mutator/core@10.1.1", "@stryker-mutator/vitest-runner@10.1.1", "vitest@4.1.12"] },
+    );
+    // a new function in a module the tests load, and no test calls it
+    z.commit({ "src/fmt.ts": 'export const fmt = (n: number) => String(n);\nexport function label(n: number) {\n  if (n === 0) return "zero";\n  if (n > 9) return "many";\n  return n < 0 ? "neg" : "some";\n}\n' });
+    const h3 = await judge(z.dir, { budgetMs: 600_000 });
+    expect([h3.verdict.status, h3.verdict.code, h3.verdict.rule]).toEqual(["hollow", "H3", "h3-unreached@1"]);
+    expect(h3.mutate?.engine).toEqual({ name: "StrykerJS", version: "10.1.1", inferred: false });
+    expect(new Set(h3.mutate?.ran.map((m) => m.reported))).toEqual(new Set(["unreached"]));
+    expect(h3.mutate?.ran.filter((m) => m.result === "survived").length).toBeGreaterThanOrEqual(3);
+    expect(h3.verdict.reason).toMatch(/^no test reaches the changed lines src\/fmt\.ts:3-5: StrykerJS covered none of the 15 mutants it placed there, and npm test stayed green with 10 of them$/);
+    expect(h3.gaps).toEqual([]);
+
+    // a new module with its test: it cannot load on the base, so a mutant decides
+    z.commit({
+      "src/sign.ts": "export function sign(n: number) {\n  if (n > 0) return 1;\n  return n < 0 ? -1 : 0;\n}\n",
+      "src/sign.test.ts": `import { test, expect } from "vitest";\nimport { sign } from "./sign";\ntest("sign", () => { expect(sign(2)).toBe(1); expect(sign(-2)).toBe(-1); expect(sign(0)).toBe(0); });\n`,
+    });
+    const g3 = await judge(z.dir, { budgetMs: 600_000 });
+    expect([g3.reverse?.cls, g3.verdict.rule, g3.mutate?.engine.name]).toEqual(["load", "g3-mutant-killed@1", "StrykerJS"]);
+    expect(g3.mutate?.ran.find((m) => m.result === "killed")).toMatchObject({ reported: "killed" });
+    expect(g3.verdict.reason).toMatch(/placed by StrykerJS\)$/);
+    console.log(JSON.stringify({ h3: { reason: h3.verdict.reason, placed: h3.mutate?.ran.length, ms: h3.ms }, g3: { reason: g3.verdict.reason, placed: g3.mutate?.ran.length, ms: g3.ms } }));
   });
 });
 

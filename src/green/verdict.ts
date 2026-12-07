@@ -4,14 +4,18 @@
  *
  * solid     the check went red because of the change, on purpose (G3)
  * hollow    green that cannot fail for this change: the changed tests never ran
- *           (H1), the check cannot go red (H2), or nothing notices the change (H4)
+ *           (H1), the check cannot go red (H2), no test reaches the changed lines
+ *           (H3), or nothing notices the change (H4)
  * unproven  the check can fail, but nothing yet showed it guards this change (G2)
+ *
+ * A mutant counts only once green has run it alone with the check. What an engine
+ * (StrykerJS, a report made elsewhere) said about it is shown, never decides.
  */
 
 export const RULES = "green-levels@0";
 
 export type Status = "solid" | "hollow" | "unproven" | "nothing to check" | "red" | "unjudged";
-export type Code = "G2" | "G3" | "H1" | "H2" | "H4" | null;
+export type Code = "G2" | "G3" | "H1" | "H2" | "H3" | "H4" | null;
 
 export interface CanaryEvidence {
   planted: number;
@@ -39,7 +43,25 @@ export interface Evidence {
   canary: CanaryEvidence | null;
   /** reverse-apply: the change's tests on the base's code, and whether a second run agreed */
   reverse: { cls: RevClass; stable: boolean } | null;
-  mutants: { killed: number; survived: number; other: number; sane: boolean } | null;
+  /**
+   * Mutants green ran alone with the check; `sane`: the clean tree passed after them. `unreached`: survivors a
+   * coverage-aware engine had reported as reached by no test. `reached`: mutants the engine reported a test reaching.
+   */
+  mutants: { killed: number; survived: number; other: number; sane: boolean; unreached?: number; reached?: number } | null;
+}
+
+/** The mutant evidence from report rows. Only `result` (green's own run) counts; `reported` (an engine's or a report's word) does not. */
+export function mutantEvidence(rows: Array<{ result?: string; reported?: string }>, sane: boolean): NonNullable<Evidence["mutants"]> {
+  const run = rows.filter((m) => m.result !== undefined);
+  const n = (r: string) => run.filter((m) => m.result === r).length;
+  return {
+    killed: n("killed"),
+    survived: n("survived"),
+    other: run.length - n("killed") - n("survived"),
+    sane,
+    unreached: run.filter((m) => m.result === "survived" && m.reported === "unreached").length,
+    reached: rows.filter((m) => m.reported === "killed" || m.reported === "survived").length,
+  };
 }
 
 export interface Verdict {
@@ -65,6 +87,11 @@ export function decide(e: Evidence): Verdict {
   const canFail = !!c && c.failed > 0;
   if (canFail && e.reverse?.cls === "assert" && e.reverse.stable) return { status: "solid", code: "G3", rule: "g3-rev-assert@1", level: 3 };
   if (canFail && e.mutants?.sane && e.mutants.killed > 0) return { status: "solid", code: "G3", rule: "g3-mutant-killed@1", level: 3 };
+  // no test reaches the change: a coverage-aware engine placed 3 or more mutants on its lines, covered none, and each stayed green when run here
+  const m = e.mutants;
+  if (m?.sane && m.killed === 0 && (m.unreached ?? 0) >= 3 && !m.reached && e.reverse?.cls !== "assert") {
+    return { status: "hollow", code: "H3", rule: "h3-unreached@1", level: 2 };
+  }
   if (e.reverse?.cls === "pass" && e.reverse.stable && e.mutants?.sane && e.mutants.killed === 0 && e.mutants.survived >= 3) {
     return { status: "hollow", code: "H4", rule: "h4-indifferent@1", level: 2 };
   }

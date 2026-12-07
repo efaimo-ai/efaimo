@@ -154,17 +154,19 @@ export interface Mutant {
   orig: string;
 }
 
-/**
- * One candidate per changed line that can hold behaviour, then `cap` of them:
- * the files ranked first (lowest `rank`) fill the cap before the next rank gets
- * a slot, and within a rank the picks are spread evenly over the diff.
- */
-export function mutantsFor(
-  files: Map<string, { text: string; lines: number[] }>,
-  cap: number,
-  rank: (file: string) => number = () => 0,
-): { pick: Mutant[]; eligible: number; skipped: Record<string, number> } {
-  const cands: Mutant[] = [];
+export interface LiveLine {
+  file: string;
+  line: number;
+  a: number;
+  b: number;
+  text: string;
+  mask: Uint8Array;
+  python: boolean;
+}
+
+/** The changed lines of JavaScript, TypeScript or Python that can hold behaviour, and why each other line was left out. */
+export function liveLines(files: Map<string, { text: string; lines: number[] }>): { live: LiveLine[]; skipped: Record<string, number> } {
+  const live: LiveLine[] = [];
   const skipped: Record<string, number> = {};
   for (const [file, { text, lines }] of files) {
     const python = file.endsWith(".py");
@@ -187,13 +189,31 @@ export function mutantsFor(
         skipped[why] = (skipped[why] ?? 0) + 1;
         continue;
       }
-      const mu = mutateLine(line, lm, python);
-      if (!mu) {
-        skipped.no_operator = (skipped.no_operator ?? 0) + 1;
-        continue;
-      }
-      cands.push({ file, line: ln, op: mu.op, a, b, text: mu.text, orig: line });
+      live.push({ file, line: ln, a, b, text: line, mask: lm, python });
     }
+  }
+  return { live, skipped };
+}
+
+/**
+ * One candidate per changed line that can hold behaviour, then `cap` of them:
+ * the files ranked first (lowest `rank`) fill the cap before the next rank gets
+ * a slot, and within a rank the picks are spread evenly over the diff.
+ */
+export function mutantsFor(
+  files: Map<string, { text: string; lines: number[] }>,
+  cap: number,
+  rank: (file: string) => number = () => 0,
+): { pick: Mutant[]; eligible: number; skipped: Record<string, number> } {
+  const cands: Mutant[] = [];
+  const { live, skipped } = liveLines(files);
+  for (const l of live) {
+    const mu = mutateLine(l.text, l.mask, l.python);
+    if (!mu) {
+      skipped.no_operator = (skipped.no_operator ?? 0) + 1;
+      continue;
+    }
+    cands.push({ file: l.file, line: l.line, op: mu.op, a: l.a, b: l.b, text: mu.text, orig: l.text });
   }
   const spread = (xs: Mutant[], n: number) => (xs.length <= n ? xs : Array.from({ length: n }, (_, k) => xs[Math.floor((k * xs.length) / n)]!));
   const groups = new Map<number, Mutant[]>();

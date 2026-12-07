@@ -2,15 +2,19 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { explainMissing } from "../src/green/cause.js";
 import { kindOf, isHarness } from "../src/green/change.js";
 import { resolveCheck, splitScript, words } from "../src/green/check.js";
 import { codeMask, diffLines, mutantsFor, mutateLine, onlyInert } from "../src/green/mutate.js";
 import { setEnv } from "../src/green/proc.js";
 import { splitArgs } from "../src/green/runners.js";
-import { decide, exitCode, type Evidence } from "../src/green/verdict.js";
+import { decide, exitCode, mutantEvidence, type Evidence } from "../src/green/verdict.js";
 import { PrettyUi, wrap } from "../src/green/render.js";
-import type { GreenReport } from "../src/green/green.js";
+import { spans, type GreenReport } from "../src/green/green.js";
+import { findStryker, loadReport, mapStatus, onChangedLines, parseReport, strykerRanges } from "../src/green/engine.js";
+
+const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "mutation-report", "stryker.json");
 
 const ok = { exit: 0, passed: 5, failed: 0, timedOut: false, failedStep: null };
 const canary = { planted: 1, failed: 1, passed: 0, uncollected: 0, broken: 0, exit: 1, asWrittenExit: null };
@@ -57,6 +61,38 @@ describe("green verdict rules", () => {
     // a refactor whose tests pass on the base is not accused on that alone
     expect(decide(ev({ reverse: pass })).code).toBe("G2");
     expect(decide(ev({ reverse: { cls: "load", stable: true }, mutants: { killed: 0, survived: 5, other: 0, sane: true } })).code).toBe("G2");
+  });
+
+  it("H3 when a coverage engine reached none of three or more mutants on the changed lines and each stayed green here", () => {
+    const un = { killed: 0, survived: 3, other: 0, sane: true, unreached: 3, reached: 0 };
+    const v = decide(ev({ mutants: un }));
+    expect([v.status, v.code, v.rule, v.level, exitCode(v)]).toEqual(["hollow", "H3", "h3-unreached@1", 2, 1]);
+    // before H4: the tests pass on the base too, and the reason is that nothing reaches the lines
+    expect(decide(ev({ reverse: { cls: "pass", stable: true }, mutants: un })).code).toBe("H3");
+    expect(decide(ev({ reverse: { cls: "load", stable: true }, mutants: un })).code).toBe("H3");
+    expect(decide(ev({ mutants: { ...un, survived: 2, unreached: 2 } })).code).toBe("G2");
+    // the engine saw a test reach one of them, the reverse probe failed on an assertion, or the clean tree failed
+    expect(decide(ev({ mutants: { ...un, reached: 1 } })).code).toBe("G2");
+    expect(decide(ev({ reverse: { cls: "assert", stable: false }, mutants: un })).code).toBe("G2");
+    expect(decide(ev({ mutants: { ...un, sane: false } })).code).toBe("G2");
+    // a mutant green ran and the check caught decides solid first
+    expect(decide(ev({ mutants: { ...un, killed: 1 } })).code).toBe("G3");
+  });
+
+  it("an engine's word, or a report made elsewhere, never decides until green runs the mutant alone", () => {
+    const rep = loadReport(FIXTURE).report;
+    const text = rep.files.get("src/label.ts")!.source!;
+    const rows = onChangedLines(rep, new Map([["src/label.ts", [2, 4]]]), () => text).mutants.map((m) => ({ at: `${m.file}:${m.line}`, reported: m.reported }));
+    expect(rows.filter((m) => m.reported === "killed")).toHaveLength(2);
+    // the report says killed twice, and green ran nothing: inferred, so it is not solid
+    expect(decide(ev({ mutants: mutantEvidence(rows, true) })).code).toBe("G2");
+    const ranOne = rows.map((m, i) => (i === rows.findIndex((x) => x.reported === "killed") ? { ...m, result: "killed" } : m));
+    expect(decide(ev({ mutants: mutantEvidence(ranOne, true) })).rule).toBe("g3-mutant-killed@1");
+    // unreached rows count toward H3 only once each stayed green in green's own run
+    const un = [1, 2, 3].map((n) => ({ at: `a.ts:${n}`, reported: "unreached" }));
+    expect(decide(ev({ mutants: mutantEvidence(un, true) })).code).toBe("G2");
+    expect(mutantEvidence(un.map((m) => ({ ...m, result: "survived" })), true)).toEqual({ killed: 0, survived: 3, other: 0, sane: true, unreached: 3, reached: 0 });
+    expect(decide(ev({ mutants: mutantEvidence(un.map((m) => ({ ...m, result: "survived" })), true) })).code).toBe("H3");
   });
 });
 
@@ -200,6 +236,86 @@ describe("green mutation", () => {
     expect(onlyInert([{ text: "const a = 1; // note\n// more\n", lines: [2], python: false }])).toBe(true);
     expect(onlyInert([{ text: 'const a = "x";\n', lines: [1], python: false }])).toBe(false);
     expect(onlyInert([{ text: 'def f():\n    """Doc."""\n    return 1\n', lines: [2], python: true }])).toBe(true);
+  });
+});
+
+describe("green mutation engines", () => {
+  it("maps every mutation-testing-report-schema status", () => {
+    const all = ["Killed", "Timeout", "Survived", "NoCoverage", "CompileError", "RuntimeError", "Ignored", "Pending", "SomethingNew"];
+    expect(all.map(mapStatus)).toEqual(["killed", "killed", "survived", "unreached", "other", "other", "skipped", "skipped", "other"]);
+  });
+
+  it("keeps only mutants that start on an added line, finds the file a report means, and leaves out a stale copy", () => {
+    const rep = loadReport(FIXTURE).report;
+    expect(rep.framework).toEqual({ name: "StrykerJS", version: "10.1.1" });
+    const label = rep.files.get("src/label.ts")!.source!;
+    const tree: Record<string, string> = { "src/label.ts": label.replace(/\n/g, "\r\n"), "src/stale.ts": "export const a = 2;\n", "packages/a/lib/util.ts": "export const twice = (n: number) => n * 2;\n" };
+    const added = new Map([["src/label.ts", [2, 4]], ["src/stale.ts", [1]], ["packages/a/lib/util.ts", [1]]]);
+    const { mutants, stale } = onChangedLines(rep, added, (p) => tree[p] ?? null);
+    expect(stale).toEqual(["src/stale.ts"]);
+    // ids 4 (line 3) and 10 (starts on line 1) are off the added lines; the CRLF checkout is the same source
+    expect(mutants.map((m) => [m.file, m.line, m.op, m.reported])).toEqual([
+      ["src/label.ts", 2, "ConditionalExpression", "unreached"],
+      ["src/label.ts", 2, "EqualityOperator", "survived"],
+      ["src/label.ts", 2, "StringLiteral", "killed"],
+      ["src/label.ts", 4, "ConditionalExpression", "other"],
+      ["src/label.ts", 4, "EqualityOperator", "other"],
+      ["src/label.ts", 4, "StringLiteral", "skipped"],
+      ["src/label.ts", 4, "StringLiteral", "skipped"],
+      ["src/label.ts", 4, "EqualityOperator", "killed"],
+      ["src/label.ts", 2, "ConditionalExpression", "survived"],
+      ["packages/a/lib/util.ts", 1, "ArithmeticOperator", "survived"],
+    ]);
+    const apply = (m: (typeof mutants)[number]) => { const t = tree[m.file]!; return t.slice(0, m.swap!.a) + m.swap!.text + t.slice(m.swap!.b); };
+    expect(apply(mutants[1]!).split("\r\n")[1]).toBe('  if (n !== 0) return "zero";');
+    expect(apply(mutants[7]!).split("\r\n")[3]).toBe('  return n >= 0 ? "neg" : "some";');
+    expect(apply(mutants[9]!)).toBe("export const twice = (n: number) => n / 2;\n");
+    // no replacement in the report (a PIT conversion, say): it is shown, and green cannot run it
+    expect(mutants[8]!.swap).toBeNull();
+  });
+
+  it("reads survivors of a per-test coverage run that has no coverage at all as unreached, and nothing else", () => {
+    const survivor = { mutatorName: "X", status: "Survived", replacement: "b", location: { start: { line: 1, column: 1 }, end: { line: 1, column: 2 } } };
+    const run = (mutants: object[], config: object) => parseReport({ config, files: { "a.ts": { source: "a\n", mutants } } }, "r");
+    const said = (r: ReturnType<typeof parseReport>) => onChangedLines(r, new Map([["a.ts", [1]]]), () => "a\n").mutants.map((m) => m.reported);
+    const vitest = { coverageAnalysis: "perTest", testRunner: "vitest" };
+    expect(said(run([survivor, survivor], vitest))).toEqual(["unreached", "unreached"]);
+    // a covered mutant, a kill, the command runner, or coverage off: Stryker's survived stands
+    expect(said(run([survivor, { ...survivor, coveredBy: ["0"] }], vitest))).toEqual(["survived", "survived"]);
+    expect(said(run([survivor, { ...survivor, status: "Killed" }], vitest))).toEqual(["survived", "killed"]);
+    expect(said(run([survivor], { coverageAnalysis: "perTest", testRunner: "command" }))).toEqual(["survived"]);
+    expect(said(run([survivor], { coverageAnalysis: "off", testRunner: "vitest" }))).toEqual(["survived"]);
+    expect(said(run([survivor], {}))).toEqual(["survived"]);
+  });
+
+  it("refuses a file that is not a report, and reads a path from where the engine ran", () => {
+    expect(() => parseReport({ mutants: [] }, "x.json")).toThrow(/not a mutation-testing-report-schema report/);
+    expect(() => loadReport(path.join(os.tmpdir(), "no-such-green-report.json"))).toThrow(/cannot read the mutation report/);
+    const rep = parseReport({ files: { "src/a.ts": { source: "a\n", mutants: [{ mutatorName: "X", status: "Killed", replacement: "b", location: { start: { line: 1, column: 1 }, end: { line: 1, column: 2 } } }] } } }, "r");
+    const added = new Map([["packages/a/src/a.ts", [1]], ["packages/b/src/a.ts", [1]]]);
+    expect(onChangedLines(rep, added, () => "a\n", "packages/b").mutants.map((m) => m.file)).toEqual(["packages/b/src/a.ts"]);
+    // two changed files end the same way and nothing says which: neither is guessed
+    expect(onChangedLines(rep, added, () => "a\n").mutants).toEqual([]);
+  });
+
+  it("hands StrykerJS line ranges from where it runs, and finds it and its config without installing anything", () => {
+    const lines = [5, 6, 7, 9].map((line) => ({ file: "pkg/src/a.ts", line })).concat([{ file: "other/b.ts", line: 1 }]);
+    expect(strykerRanges(lines, "pkg")).toEqual(["src/a.ts:5-7", "src/a.ts:9-9"]);
+    expect(strykerRanges(lines, "")).toEqual(["pkg/src/a.ts:5-7", "pkg/src/a.ts:9-9", "other/b.ts:1-1"]);
+    expect(spans(["a.ts:9", "a.ts:5", "a.ts:6", "b.ts:1", "a.ts:7"])).toEqual(["a.ts:5-7,9", "b.ts:1"]);
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "green-stryker-"));
+    try {
+      fs.mkdirSync(path.join(root, "pkg"), { recursive: true });
+      expect(findStryker(root, "pkg")).toBeNull();
+      const core = path.join(root, "node_modules", "@stryker-mutator", "core");
+      fs.mkdirSync(core, { recursive: true });
+      fs.writeFileSync(path.join(core, "package.json"), JSON.stringify({ version: "10.1.1", bin: { stryker: "./bin/stryker.js" } }));
+      fs.writeFileSync(path.join(root, "pkg", "stryker.config.mjs"), "export default {};\n");
+      expect(findStryker(root, "pkg")).toEqual({ bin: path.join(core, "bin", "stryker.js"), version: "10.1.1", config: "pkg/stryker.config.mjs" });
+      expect(findStryker(root, "")?.config).toBeNull();
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

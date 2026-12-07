@@ -272,7 +272,7 @@ describe("GitHub output and the predicate", () => {
   it("puts a warning on each changed line whose mutant survived, and a notice on a solid green", () => {
     const open = report({
       verdict: { status: "unproven", code: "G2", rule: null, level: 2, reason: "nothing made it fail" },
-      mutate: { eligible: 2, ran: [{ at: "src/a.ts:12", op: "int", result: "survived" }, { at: "src/b.ts:3", op: "bool", result: "load_error" }], skipped: {}, sane: true, ms: 10 },
+      mutate: { engine: { name: "built-in", version: null, inferred: false }, eligible: 2, ran: [{ at: "src/a.ts:12", op: "int", result: "survived" }, { at: "src/b.ts:3", op: "bool", result: "load_error" }], skipped: {}, sane: true, ms: 10 },
     });
     expect(githubAnnotations(open)).toEqual([
       "::warning title=green%3A unproven::nothing made it fail",
@@ -280,6 +280,24 @@ describe("GitHub output and the predicate", () => {
     ]);
     expect(githubAnnotations(report({}))).toEqual(["::notice title=green%3A solid::the change's tests fail on the base"]);
     expect(githubSummary(report({}))).toMatch(/^### efaimo green: solid\n/);
+  });
+
+  it("puts a warning on each changed line no test reaches, once per line, and the predicate counts only what green ran", () => {
+    const row = (at: string, reported: "unreached" | "other", result?: string) => ({ at, op: "EqualityOperator", reported, ...(result ? { result } : {}) });
+    const r = report({
+      verdict: { status: "hollow", code: "H3", rule: "h3-unreached@1", level: 2, reason: "no test reaches the changed lines src/label.ts:2-4" },
+      mutate: {
+        engine: { name: "StrykerJS", version: "10.1.1", inferred: false },
+        eligible: 3,
+        ran: [row("src/label.ts:2", "unreached", "survived"), row("src/label.ts:2", "unreached"), row("src/label.ts:3", "unreached", "survived"), row("src/label.ts:4", "unreached", "survived"), row("src/label.ts:4", "other")],
+        skipped: {},
+        sane: true,
+        ms: 10,
+      },
+    });
+    const warn = (line: number) => `::warning file=src/label.ts,line=${line},title=green%3A no test reaches this line::StrykerJS placed mutants on this changed line and no test in npm test reached one`;
+    expect(githubAnnotations(r)).toEqual(["::error title=green%3A hollow::no test reaches the changed lines src/label.ts:2-4", warn(2), warn(3), warn(4)]);
+    expect(predicate(r).probes.mutants).toEqual({ engine: { name: "StrykerJS", version: "10.1.1", inferred: false }, eligible: 3, placed: 5, ran: 3, killed: 0, survived: 3, unreached: 3, sane: true });
   });
 
   it("writes a predicate with no clock in it, so the same inputs give the same bytes", () => {

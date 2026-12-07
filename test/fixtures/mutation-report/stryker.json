@@ -1,0 +1,242 @@
+{
+  "schemaVersion": "1.0",
+  "thresholds": {
+    "high": 80,
+    "low": 60,
+    "break": null
+  },
+  "projectRoot": "/ci/work/project",
+  "files": {
+    "src/label.ts": {
+      "language": "typescript",
+      "source": "export function label(n: number) {\n  if (n === 0) return \"zero\";\n  if (n > 9) return \"many\";\n  return n < 0 ? \"neg\" : \"some\";\n}\n",
+      "mutants": [
+        {
+          "id": "1",
+          "mutatorName": "ConditionalExpression",
+          "replacement": "false",
+          "location": {
+            "start": {
+              "line": 2,
+              "column": 7
+            },
+            "end": {
+              "line": 2,
+              "column": 14
+            }
+          },
+          "status": "NoCoverage",
+          "coveredBy": []
+        },
+        {
+          "id": "2",
+          "mutatorName": "EqualityOperator",
+          "replacement": "n !== 0",
+          "location": {
+            "start": {
+              "line": 2,
+              "column": 7
+            },
+            "end": {
+              "line": 2,
+              "column": 14
+            }
+          },
+          "status": "Survived"
+        },
+        {
+          "id": "3",
+          "mutatorName": "StringLiteral",
+          "replacement": "\"\"",
+          "location": {
+            "start": {
+              "line": 2,
+              "column": 23
+            },
+            "end": {
+              "line": 2,
+              "column": 29
+            }
+          },
+          "status": "Killed"
+        },
+        {
+          "id": "4",
+          "mutatorName": "EqualityOperator",
+          "replacement": "n >= 9",
+          "location": {
+            "start": {
+              "line": 3,
+              "column": 7
+            },
+            "end": {
+              "line": 3,
+              "column": 12
+            }
+          },
+          "status": "Timeout"
+        },
+        {
+          "id": "5",
+          "mutatorName": "ConditionalExpression",
+          "replacement": "true",
+          "location": {
+            "start": {
+              "line": 4,
+              "column": 10
+            },
+            "end": {
+              "line": 4,
+              "column": 15
+            }
+          },
+          "status": "CompileError"
+        },
+        {
+          "id": "6",
+          "mutatorName": "EqualityOperator",
+          "replacement": "n <= 0",
+          "location": {
+            "start": {
+              "line": 4,
+              "column": 10
+            },
+            "end": {
+              "line": 4,
+              "column": 15
+            }
+          },
+          "status": "RuntimeError"
+        },
+        {
+          "id": "7",
+          "mutatorName": "StringLiteral",
+          "replacement": "\"\"",
+          "location": {
+            "start": {
+              "line": 4,
+              "column": 18
+            },
+            "end": {
+              "line": 4,
+              "column": 23
+            }
+          },
+          "status": "Ignored"
+        },
+        {
+          "id": "8",
+          "mutatorName": "StringLiteral",
+          "replacement": "\"\"",
+          "location": {
+            "start": {
+              "line": 4,
+              "column": 26
+            },
+            "end": {
+              "line": 4,
+              "column": 32
+            }
+          },
+          "status": "Pending"
+        },
+        {
+          "id": "9",
+          "mutatorName": "EqualityOperator",
+          "replacement": "n >= 0",
+          "location": {
+            "start": {
+              "line": 4,
+              "column": 10
+            },
+            "end": {
+              "line": 4,
+              "column": 15
+            }
+          },
+          "status": "Timeout"
+        },
+        {
+          "id": "10",
+          "mutatorName": "BlockStatement",
+          "replacement": "{}",
+          "location": {
+            "start": {
+              "line": 1,
+              "column": 34
+            },
+            "end": {
+              "line": 5,
+              "column": 2
+            }
+          },
+          "status": "NoCoverage",
+          "coveredBy": []
+        },
+        {
+          "id": "11",
+          "mutatorName": "ConditionalExpression",
+          "location": {
+            "start": {
+              "line": 2,
+              "column": 7
+            },
+            "end": {
+              "line": 2,
+              "column": 14
+            }
+          },
+          "status": "Survived"
+        }
+      ]
+    },
+    "src/stale.ts": {
+      "language": "typescript",
+      "source": "export const a = 1;\n",
+      "mutants": [
+        {
+          "id": "12",
+          "mutatorName": "ArithmeticOperator",
+          "replacement": "0",
+          "location": {
+            "start": {
+              "line": 1,
+              "column": 18
+            },
+            "end": {
+              "line": 1,
+              "column": 19
+            }
+          },
+          "status": "Survived"
+        }
+      ]
+    },
+    "lib/util.ts": {
+      "language": "typescript",
+      "source": "export const twice = (n: number) => n * 2;\n",
+      "mutants": [
+        {
+          "id": "13",
+          "mutatorName": "ArithmeticOperator",
+          "replacement": "n / 2",
+          "location": {
+            "start": {
+              "line": 1,
+              "column": 37
+            },
+            "end": {
+              "line": 1,
+              "column": 42
+            }
+          },
+          "status": "Survived"
+        }
+      ]
+    }
+  },
+  "framework": {
+    "name": "StrykerJS",
+    "version": "10.1.1"
+  }
+}

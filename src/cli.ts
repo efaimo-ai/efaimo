@@ -783,6 +783,7 @@ program
   .option("--cmd <command>", "the test check, as CI runs it (default: the package's test script, or pytest)")
   .option("--budget <seconds>", "time budget for every probe together", "300")
   .option("--mutants <n>", "most mutants to try on changed lines", "10")
+  .option("--mutation-report <file>", "also read mutants from a mutation-testing-report-schema JSON made elsewhere (StrykerJS, Stryker.NET, Stryker4s)")
   .option("--allow-network", "let the tests reach the network (blocked by default)")
   .option("--no-cache", "judge again even when this tree, check and engine were judged before")
   .option("--predicate <file>", "also write the verdict as an attestation predicate (type https://efaimo.com/green/v0)")
@@ -793,13 +794,15 @@ program
     "\nThe tests run in a temporary git worktree of the judged tree, never in your checkout, with keys removed\n" +
       "from the environment and HOME, APPDATA and the temp folder moved inside it. Your node_modules is linked in.\n" +
       "Verdicts are kept in your cache folder (efaimo/green, or EFAIMO_GREEN_STORE), so the same tree is judged once.\n" +
+      "Mutants come from StrykerJS when the repository has it installed, else from green's own mutator. A mutant\n" +
+      "decides only after green ran it alone with the check; a --mutation-report result alone never does.\n" +
       "In GitHub Actions it also writes check annotations and a step summary.\n" +
       "exit: 0 no hollow green, or nothing to check · 1 a hollow green · 2 the check is red, or green cannot judge it",
   )
   .action(
     async (
       dir: string,
-      opts: { base?: string; head?: string; cmd?: string; budget: string; mutants: string; allowNetwork?: boolean; cache: boolean; predicate?: string; json?: boolean; color?: boolean },
+      opts: { base?: string; head?: string; cmd?: string; budget: string; mutants: string; mutationReport?: string; allowNetwork?: boolean; cache: boolean; predicate?: string; json?: boolean; color?: boolean },
     ) => {
       colorSetup(opts);
       const { runGreen, exitCode } = await import("./green/green.js");
@@ -811,7 +814,7 @@ program
       const cols = Math.min(80, Number(process.env.COLUMNS) || process.stdout.columns || 80);
       const ui = opts.json ? undefined : new PrettyUi((s) => process.stdout.write(s), cols, color);
       try {
-        const report = await runGreen({ cwd: dir, base: opts.base, head: opts.head, cmd: opts.cmd, budgetMs: budget * 1000, network: !!opts.allowNetwork, mutants: Math.floor(mutants), cache: opts.cache, ui });
+        const report = await runGreen({ cwd: dir, base: opts.base, head: opts.head, cmd: opts.cmd, budgetMs: budget * 1000, network: !!opts.allowNetwork, mutants: Math.floor(mutants), mutationReport: opts.mutationReport, cache: opts.cache, ui });
         if (opts.json) console.log(toJsonEnvelope("green", report));
         else ui!.verdict(report);
         const { predicate, githubAnnotations, githubSummary } = await import("./green/emit.js");

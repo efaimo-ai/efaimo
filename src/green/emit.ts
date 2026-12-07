@@ -27,8 +27,18 @@ export function predicate(r: GreenReport) {
         ? { planted: spots.length, ...Object.fromEntries((["failed", "passed", "uncollected", "broken"] as const).map((k) => [k, spots.filter((s) => s.result === k).length])) }
         : null,
       reverse: r.reverse ? { cls: r.reverse.cls, stable: r.reverse.stable } : null,
+      // `ran` counts what green ran alone, the only results that decide; `placed` what the engine proposed
       mutants: mut
-        ? { eligible: mut.eligible, ran: mut.ran.length, killed: mut.ran.filter((m) => m.result === "killed").length, survived: mut.ran.filter((m) => m.result === "survived").length, sane: mut.sane }
+        ? {
+            engine: mut.engine,
+            eligible: mut.eligible,
+            placed: mut.ran.length,
+            ran: mut.ran.filter((m) => m.result !== undefined).length,
+            killed: mut.ran.filter((m) => m.result === "killed").length,
+            survived: mut.ran.filter((m) => m.result === "survived").length,
+            unreached: mut.ran.filter((m) => m.result === "survived" && m.reported === "unreached").length,
+            sane: mut.sane,
+          }
         : null,
     },
     witness: r.witness ? { runs: r.witness.runs, ok: r.witness.ok, failed: r.witness.failed, masked: r.witness.masked } : null,
@@ -48,9 +58,9 @@ const at = (spot: string) => {
 
 /**
  * Check annotations for a GitHub Actions log: one for the verdict, and one on
- * each line it is about (a changed test file the check never ran, a mutant on a
- * changed line that the check did not catch). Paths are relative to the
- * repository root, which is where GitHub reads them from.
+ * each line it is about (a changed test file the check never ran, a changed line
+ * no test reaches, a mutant on a changed line that the check did not catch).
+ * Paths are relative to the repository root, which is where GitHub reads them from.
  */
 export function githubAnnotations(r: GreenReport): string[] {
   const s = r.verdict.status;
@@ -59,7 +69,13 @@ export function githubAnnotations(r: GreenReport): string[] {
   if (r.verdict.code === "H1" && r.inventory) {
     for (const m of r.inventory.missing) out.push(`::error file=${prop(m.file)},title=${prop("green: never ran")}::${msg(`${m.file} changed, and ${r.check?.label ?? "the check"} never ran its ${m.tests} tests`)}`);
   }
-  if ((s === "hollow" || s === "unproven") && r.mutate) {
+  if (r.verdict.code === "H3" && r.mutate) {
+    const lines = new Set(r.mutate.ran.filter((x) => x.reported === "unreached").map((x) => x.at));
+    for (const spot of lines) {
+      const p = at(spot);
+      out.push(`::warning file=${prop(p.file)},line=${p.line},title=${prop("green: no test reaches this line")}::${msg(`${r.mutate.engine.name} placed mutants on this changed line and no test in ${r.check?.label ?? "the check"} reached one`)}`);
+    }
+  } else if ((s === "hollow" || s === "unproven") && r.mutate) {
     for (const m of r.mutate.ran.filter((x) => x.result === "survived")) {
       const p = at(m.at);
       out.push(`::warning file=${prop(p.file)},line=${p.line},title=${prop("green: mutant survived")}::${msg(`changing this line (${m.op}) left ${r.check?.label ?? "the check"} green`)}`);
