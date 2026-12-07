@@ -8,8 +8,8 @@ import type { GreenReport } from "./green.js";
 /**
  * What green remembers about a repository, in the user's cache folder under an
  * id of the repository's git directory, so every worktree of it shares one store
- * and the checkout itself is never written (test/green.zoo.test.ts holds it byte
- * for byte, .git included):
+ * and green never writes the checkout itself (test/green.zoo.test.ts holds it,
+ * .git included):
  *
  *   <store>/cache/<key>.json  a whole report, for the same tree, check, engine and settings
  *   <store>/verdicts.jsonl    one row per verdict, by tree id (the plugin's Stop hook reads it)

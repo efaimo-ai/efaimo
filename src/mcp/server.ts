@@ -8,7 +8,7 @@ import { renderCheckMarkdown, renderSkillSetMarkdown, renderWeighMarkdown } from
 import { VERSION } from "../version.js";
 
 /**
- * `efaimo mcp`: a small, read-only MCP server that exposes the skill checks to an
+ * `efaimo mcp`: a small MCP server, read-only without --green, that exposes the skill checks to an
  * agent, so it can lint or weigh a skill mid-session before committing it to
  * context. Deliberately narrow: the tools only read files. They spawn no process
  * and open no socket (unlike `check --mcp`, which connects to a live server), and
@@ -60,19 +60,24 @@ const GREEN_DESCRIPTION =
   "change, then tries to make it fail on purpose (a planted failing test, the change's tests on the base's code, " +
   "mutants on changed lines, from StrykerJS when the repository has it). Returns solid (the check failed because of the " +
   "change), hollow (the changed tests never ran, the check cannot fail, no test reaches the changed lines, or nothing " +
-  "notices the change), unproven, red or unjudged, with the reason and a replay id. " +
+  "notices the change), unproven, nothing to check (only documentation, pictures or comments changed), red or " +
+  "unjudged, with the reason and a replay id. " +
   "Call it before reporting that work is done because tests pass. It EXECUTES the repository's tests, in a " +
-  "temporary git worktree with keys removed from the environment and the network blocked; the checkout is not written. " +
+  "temporary git worktree. Variables whose names look like credentials are removed from the environment, and the HTTP " +
+  "proxy variables point at a closed port, so clients that honor them cannot go out; raw sockets and DNS are not " +
+  "blocked, and this is not a firewall. green writes nothing in the checkout; the worktree shares its .git and links " +
+  "its node_modules, so a test that runs git or writes into node_modules reaches them. " +
   "Takes from seconds to a few minutes; the same tree is answered from a cache.";
 
-// Not read-only: it runs the judged repository's code. Never destructive to the checkout, and repeatable.
-const RUNS_CODE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+// Not read-only: it runs the judged repository's code, which can reach the network. green writes nothing in the
+// checkout, and it is repeatable.
+const RUNS_CODE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true } as const;
 
 const greenInput = z.object({
   path: z.string().min(1).describe("The repository, or a package inside it, whose change is judged."),
   base: z.string().min(1).optional().describe("Judge the change since this commit. Default: the merge base with the default branch, else HEAD when the tree has uncommitted changes, else HEAD^."),
   head: z.string().min(1).optional().describe("Judge this commit instead of the working tree."),
-  cmd: z.string().min(1).optional().describe("The test check as CI runs it. Default: the package's test script, or pytest."),
+  cmd: z.string().min(1).optional().describe("The test check as CI runs it, run through a shell in the worktree. Default: the package's test script, or pytest."),
   budget_seconds: z.number().int().min(10).max(1800).optional().describe("Time budget for every probe together. Default 300."),
 });
 
