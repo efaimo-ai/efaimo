@@ -2,7 +2,7 @@
   "name": "efaimo",
   "version": "0.6.2",
   "mcpName": "io.github.efaimo-ai/efaimo",
-  "description": "Audit what your agent loads: quality and context cost for MCP servers and Agent Skills",
+  "description": "Audit what your agent loads (quality and context cost for MCP servers and Agent Skills) and judge whether its passing tests could have failed",
   "keywords": [
     "mcp",
     "model-context-protocol",
@@ -14,7 +14,9 @@
     "context-window",
     "claude",
     "ai-agents",
-    "cli"
+    "cli",
+    "testing",
+    "mutation-testing"
   ],
   "license": "Apache-2.0",
   "author": "efaimo ai <hello@efaimo.ai> (https://efaimo.ai)",

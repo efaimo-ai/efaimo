@@ -12,7 +12,8 @@
 <p align="center">
   <b>efaimo</b> audits everything your agent loads: <b>MCP servers</b> and <b>Agent Skills</b>.<br>
   One CLI lints them, weighs their context cost, diffs servers against the 2026-07-28 spec,<br>
-  and A/B-tests whether a skill actually helps.
+  and A/B-tests whether a skill actually helps.<br>
+  When the agent then reports its work done because tests pass, <b>efaimo green</b> checks whether they could have failed.
 </p>
 
 Everything you plug into an agent spends two budgets before any work happens:
@@ -267,11 +268,13 @@ to carry and the zoo are in [spec/green-levels](./spec/green-levels/README.md).
 It runs vitest, jest, pytest and `node --test`, exits 1 on a hollow green, and
 writes the verdict as an in-toto predicate with `--predicate`.
 
-In Claude Code, the `efaimo-green` plugin adds `/green` and records the agent's
-own test runs, so a verdict can say whether the agent ever saw this tree pass:
+In Claude Code, the `efaimo-green` plugin adds a `green` skill (`/efaimo-green:green`)
+and records the agent's own test runs, so a verdict can say whether the agent
+ever saw this tree pass:
 
 ```text
-/plugin install efaimo-green --marketplace efaimo-ai/efaimo
+/plugin marketplace add efaimo-ai/efaimo
+/plugin install efaimo-green@efaimo
 ```
 
 ## From an agent
@@ -284,7 +287,9 @@ npx efaimo mcp      # stdio server exposing efaimo_check_skill and efaimo_weigh_
 ```
 
 It reads files only (it spawns no process and opens no socket), and the
-token-spending `test` is not exposed. Client config and recipes are in
+token-spending `test` is not exposed. `efaimo mcp --green` adds
+`efaimo_green_check`, which runs the judged repository's tests; it stays off
+unless the flag is given. Client config and recipes are in
 [docs/INTEGRATIONS.md](./docs/INTEGRATIONS.md).
 
 ## How it works
@@ -440,6 +445,9 @@ are info-level heuristics that an attacker evades trivially; a clean report is n
 security pass. For supply-chain safety use a dedicated scanner such as Snyk
 agent-scan. Token figures are estimates unless you opt into `--anthropic`; the
 method and its known bias are in [docs/METHODOLOGY.md](./docs/METHODOLOGY.md).
+`efaimo green` runs the judged repository's test check, more than once, in a
+temporary git worktree with your user's permissions. That keeps your checkout
+untouched; it is not a sandbox, so judge only code you would run anyway.
 
 ## About
 

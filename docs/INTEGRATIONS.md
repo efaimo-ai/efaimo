@@ -88,8 +88,9 @@ summary. `green-predicate.json` is ready for `actions/attest` with
 `predicate-type: https://efaimo.com/green/v0`.
 
 The same judge runs inside Claude Code as a plugin, which pins the CLI version
-it ships with: `/plugin install efaimo-green --marketplace efaimo-ai/efaimo`,
-then `/efaimo-green:green` before reporting a change as done.
+it ships with: `/plugin marketplace add efaimo-ai/efaimo`, then
+`/plugin install efaimo-green@efaimo`. The agent runs `/efaimo-green:green`
+before reporting a change as done.
 
 ## CI: GitLab
 
