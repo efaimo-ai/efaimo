@@ -62,8 +62,22 @@ export function stepShell(shell: unknown, windows: boolean): Shell {
 const RETRY_ACTION = /^(nick-fields\/retry|Wandalen\/wretry\.action)@/i;
 
 // words in front of the command itself; the first five make the segment a condition, whose exit code the script tests on purpose
-const LEAD = new Set(["if", "elif", "while", "until", "!", "then", "do", "else", "time", "exec", "sudo", "command", "nohup"]);
+const LEAD = new Set(["if", "elif", "while", "until", "!", "then", "do", "else", "time", "exec", "command", "nohup"]);
 const CONDITION = new Set(["if", "elif", "while", "until", "!"]);
+// commands that run their argument: the flags that take a value, and how many positionals come before the command
+// (timeout's duration, docker's service or image). A small table, not a shell parser.
+const DOCKER = { values: ["-e", "--env", "--env-file", "-v", "--volume", "-w", "--workdir", "--name", "-u", "--user", "--network", "--entrypoint", "-p", "--publish", "--platform", "--mount", "-l", "--label"], positional: 1 };
+const WRAP: Record<string, { values: string[]; positional: number }> = {
+  env: { values: ["-u", "--unset", "-C", "--chdir"], positional: 0 },
+  "cross-env": { values: [], positional: 0 },
+  dotenv: { values: ["-e", "-c", "-v"], positional: 0 },
+  "xvfb-run": { values: ["-s", "--server-args", "-n", "--server-num", "-e", "--error-file", "-f", "--auth-file", "-p", "--xauth-protocol", "-w", "--wait"], positional: 0 },
+  nice: { values: ["-n", "--adjustment"], positional: 0 },
+  sudo: { values: ["-u", "--user", "-g", "--group"], positional: 0 },
+  timeout: { values: ["-s", "--signal", "-k", "--kill-after"], positional: 1 },
+};
+// a turbo or nx task that runs tests: test, test:unit, web#test, proj:test, proj:test:ci
+const TEST_TASK = /(^|[:#])test(:|$)/;
 // a runner called for something other than running tests
 const NO_RUN: Record<RunnerId, RegExp> = {
   jest: /^(--clearCache|--clear-cache|--version|-v|--showConfig|--listTests|--help|-h|--init)$/,
@@ -72,19 +86,31 @@ const NO_RUN: Record<RunnerId, RegExp> = {
   node: /^(--version|-v|--help|-h)$/,
 };
 
-/** The words of the command a segment runs, past `if`, `!`, `time`, `sudo` or `timeout 600`, and whether it is a condition. */
+/** The words of the command a segment runs, past `if`, `!`, `CI=1`, `env`, `xvfb-run -a`, `timeout 600` or `docker compose run app`, and whether it is a condition. */
 function command(seg: string): { w: string[]; condition: boolean } {
   let w = words(seg);
   let condition = false;
   for (;;) {
-    if (LEAD.has(w[0] ?? "")) {
-      if (CONDITION.has(w[0]!)) condition = true;
+    const h = w[0] ?? "";
+    if (LEAD.has(h)) {
+      if (CONDITION.has(h)) condition = true;
       w = w.slice(1);
-    } else if (w[0] === "timeout") {
+      continue;
+    }
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(h)) {
       w = w.slice(1);
-      while (w[0]?.startsWith("-")) w = w.slice(1);
-      w = w.slice(1);
-    } else break;
+      continue;
+    }
+    const docker = h === "docker" && w[1] === "compose" && w[2] === "run" ? 3 : (h === "docker-compose" || h === "docker") && w[1] === "run" ? 2 : 0;
+    const wrap = docker ? DOCKER : WRAP[h];
+    if (!wrap) break;
+    w = w.slice(docker || 1);
+    while (w[0]?.startsWith("-") && w[0] !== "--") {
+      const f = w[0];
+      w = w.slice(wrap.values.includes(f) ? 2 : 1);
+    }
+    if (w[0] === "--") w = w.slice(1);
+    w = w.slice(wrap.positional);
   }
   return { w, condition };
 }
@@ -105,10 +131,10 @@ function tester(scriptNames: string[]): (seg: string) => boolean {
     const t = w.slice(0, 3).findIndex((x) => x === "turbo" || x === "nx");
     if (t >= 0) {
       const tasks = w.slice(t + 1).flatMap((x) => (x.startsWith("-") ? (/^--?(t|target|targets)=/.test(x) ? x.slice(x.indexOf("=") + 1).split(",") : []) : x.split(",")));
-      return tasks.some((x) => x === "test" || x.endsWith(":test"));
+      return tasks.some((x) => TEST_TASK.test(x));
     }
     const call = pmCall(w, "");
-    return !!call && names.has(call.name);
+    return !!call && (names.has(call.name) || call.name.startsWith("test:"));
   };
 }
 
@@ -163,10 +189,10 @@ export function scanShell(text: string, firstLine: number | null, file: string, 
       const retry = /(^|\s)(--retry|--reruns)(=|\s+)(\d+)/.exec(seg);
       if (retry && Number(retry[4]) > 0) add("retry", start, line, `${retry[2]} ${retry[4]} runs a failing test again, so one that fails and then passes reports green`);
       if (sh.kind !== "sh") continue;
-      // `if ! vitest run; then exit 1; fi` tests the exit code on purpose
-      // shortcut: a condition is never a hint, so `if vitest run; then echo ok; fi` (no else) is missed; read the branches when one shows up
-      if (command(seg).condition) continue;
-      if (setOff !== null && !errexit) add("set-e-off", setOff, raw[setOff]!, `set +e lets the step go on past a failing test command, so its exit code comes from what runs last`);
+      // `if ! vitest run; then exit 1; fi` tests the exit code on purpose, unless a pipe gives the condition another command's status
+      // shortcut: past the pipe check a condition is not judged, so `if vitest run; then echo ok; fi` (no else) is missed; read the branches when one shows up
+      const cond = command(seg).condition;
+      if (setOff !== null && !errexit && !cond) add("set-e-off", setOff, raw[setOff]!, `set +e lets the step go on past a failing test command, so its exit code comes from what runs last`);
       // follow what joins this command to the rest of the line
       for (let j = k; j < segs.length; j++) {
         const op = segs[j]!.op;
@@ -176,6 +202,7 @@ export function scanShell(text: string, firstLine: number | null, file: string, 
           if (!pipefail && !pipestatus) add("pipe", start, line, `the pipe into ${words(next)[0] ?? "the next command"} reports that command's exit code, because pipefail is off (${sh.how})`);
           continue;
         }
+        if (cond) break;
         if (op === "||") {
           if (/\$\?/.test(next) && /(^|[^\d])5([^\d]|$)/.test(next)) add("pytest-exit-5", start, line, "exit code 5, pytest's code for no tests collected, is let through");
           else if (/^(true|:|exit\s+0|echo\b|printf\b)/.test(next)) add("exit-swallowed", start, line, `|| ${words(next)[0]} replaces a failing exit code with ${words(next)[0] === "exit" ? "0" : `that of ${words(next)[0]}`}`);

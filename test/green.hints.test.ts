@@ -153,6 +153,37 @@ describe("green hints: lines that run no test", () => {
     const h = repo({ "package.json": pkg({ test: 'if ! vitest run; then echo "tests failed"; exit 1; fi' }) });
     expect([h.found, h.read]).toEqual([[], ["package.json"]]);
     expect(deafCause(h)).toBeNull();
+    // a pipe gives the condition tee's status, so ! tee skips the exit 1
+    const piped = repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf("      - run: |\n          if ! npm test 2>&1 | tee test.log; then exit 1; fi\n") });
+    expect(brief(piped)).toEqual(["pipe .github/workflows/ci.yml:9"]);
+  });
+});
+
+describe("green hints: test commands behind a prefix or a wrapper", () => {
+  it("assignments, env, cross-env, dotenv, xvfb-run, nice, sudo, timeout and docker run the command they are given", () => {
+    const runs = [
+      "CI=true npm test || true",
+      "env CI=1 npm test || true",
+      "cross-env CI=1 npm test || true",
+      "dotenv -e .env.test -- npm test || true",
+      "xvfb-run -a npm test || true",
+      "nice -n 10 npm test || true",
+      "sudo -u ci npm test || true",
+      "timeout --signal KILL 600 npm test || true",
+      "docker compose run --rm app npm test || true",
+      "docker run --rm -e CI=1 -v $PWD:/app node:22 npm test || true",
+    ];
+    const h = repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf(runs.map((c) => `      - run: ${c}\n`).join("")) });
+    expect(brief(h)).toEqual(runs.map((_, i) => `exit-swallowed .github/workflows/ci.yml:${8 + i}`));
+    // wrappers around something that is not a test run stay quiet
+    const quiet = ["env | sort || true", "docker compose up -d || true", "docker compose run --rm app npm run lint || true", "CI=true npm ci || true"];
+    expect(repo({ "package.json": pkg({ test: "vitest run", lint: "eslint ." }), ".github/workflows/ci.yml": wf(quiet.map((c) => `      - run: ${c}\n`).join("")) }).found).toEqual([]);
+  });
+
+  it("a turbo or nx task named test, test:unit or proj:test, and an npm script named test:unit", () => {
+    const runs = ["turbo run test:unit || true", "npx turbo run test:unit --filter=web || true", "npx nx run web:test:ci || true", "npx turbo run web#test || true", "npm run test:unit || true"];
+    const h = repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf(runs.map((c) => `      - run: ${c}\n`).join("")) });
+    expect(brief(h)).toEqual(runs.map((_, i) => `exit-swallowed .github/workflows/ci.yml:${8 + i}`));
   });
 });
 
