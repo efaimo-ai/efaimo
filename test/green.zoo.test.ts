@@ -529,7 +529,9 @@ describe.skipIf(!MUTMUT_VENV)("green zoo: mutmut (skipped unless GREEN_ZOO_MUTMU
   it("mutmut proposes on the changed function and green decides, and a second judgment of the same tree hits the cache and reaches the same verdict", { timeout: 600_000 }, async () => {
     const z = zoo(
       {
-        ".gitignore": "node_modules\n.venv\n",
+        // the user's own mutmut results, ignored: mutmut runs in green's sandbox, so they stay (the snapshot sees them)
+        ".gitignore": "node_modules\n.venv\nmutants\n",
+        "mutants/keep.txt": "mine\n",
         "pyproject.toml": '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n\n[tool.mutmut]\nsource_paths = ["pkg"]\n',
         "pkg/__init__.py": "",
         "pkg/calc.py": "def double(n):\n    return n * 2\n",
@@ -551,6 +553,29 @@ describe.skipIf(!MUTMUT_VENV)("green zoo: mutmut (skipped unless GREEN_ZOO_MUTMU
     expect([again.cache?.hit, again.verdict.rule, again.verdict.reason]).toEqual([false, first.verdict.rule, first.verdict.reason]);
     expect(again.mutate!.cacheHits).toBeGreaterThan(0);
     console.log(`per-mutant cache, pytest with mutmut ${first.mutate!.engine.version}: mutate ${first.mutate!.ms}ms then ${again.mutate!.ms}ms; verdict ${first.ms}ms then ${again.ms}ms`);
+  });
+
+  it("survivors read back from the cache count toward no verdict: a narrower second judgment is not hollow on a wider first one's", { timeout: 600_000 }, async () => {
+    const test = (...ns: number[]) => `from pkg.clamp import clamp\n\ndef test_clamp():\n${ns.map((n) => `    assert clamp(${n}) == ${n}\n`).join("")}`;
+    const z = zoo(
+      {
+        ".gitignore": "node_modules\n.venv\n",
+        "pyproject.toml": '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n\n[tool.mutmut]\nsource_paths = ["pkg"]\n',
+        "pkg/__init__.py": "",
+        "pkg/clamp.py": "def clamp(n):\n    return n\n",
+        "tests/test_clamp.py": test(1),
+      },
+      { vitest: false, venv: MUTMUT_VENV! },
+    );
+    // the tests pass on the base too and notice no mutant of the new branch
+    z.commit({ "pkg/clamp.py": "def clamp(n):\n    if n > 10:\n        return 0\n    return n\n", "tests/test_clamp.py": test(1, 2) });
+    // three survivors run: hollow
+    const wide = await judge(z.dir, { budgetMs: 300_000, mutants: 10 });
+    expect([wide.verdict.code, wide.mutate?.ran.filter((m) => m.result === "survived" && !m.cached).length]).toEqual(["H4", 3]);
+    // one survivor run and two read back, which count toward nothing: unproven
+    const narrow = await judge(z.dir, { budgetMs: 300_000, mutants: 1 });
+    expect([narrow.cache?.hit, narrow.verdict.status, narrow.verdict.code], narrow.verdict.reason).toEqual([false, "unproven", "G2"]);
+    expect(predicate(narrow).probes.mutants).toMatchObject({ ran: 1, survived: 1, cached: 2 });
   });
 });
 
