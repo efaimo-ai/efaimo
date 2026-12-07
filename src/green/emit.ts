@@ -36,10 +36,11 @@ export function predicate(r: GreenReport) {
             ran: mut.ran.filter((m) => m.result !== undefined).length,
             killed: mut.ran.filter((m) => m.result === "killed").length,
             survived: mut.ran.filter((m) => m.result === "survived").length,
-            unreached: mut.ran.filter((m) => m.result === "survived" && m.reported === "unreached").length,
             sane: mut.sane,
           }
         : null,
+      // green's tripwires on changed lines: how many went off in one full run of the check, and whether it passed
+      reach: r.reach ? { tripped: r.reach.tripped.length, marked: r.reach.marked.length, refused: r.reach.refused, pass: r.reach.pass } : null,
     },
     witness: r.witness ? { runs: r.witness.runs, ok: r.witness.ok, failed: r.witness.failed, masked: r.witness.masked } : null,
     fromCache: r.cache?.hit === true,
@@ -69,11 +70,10 @@ export function githubAnnotations(r: GreenReport): string[] {
   if (r.verdict.code === "H1" && r.inventory) {
     for (const m of r.inventory.missing) out.push(`::error file=${prop(m.file)},title=${prop("green: never ran")}::${msg(`${m.file} changed, and ${r.check?.label ?? "the check"} never ran its ${m.tests} tests`)}`);
   }
-  if (r.verdict.code === "H3" && r.mutate) {
-    const lines = new Set(r.mutate.ran.filter((x) => x.reported === "unreached").map((x) => x.at));
-    for (const spot of lines) {
+  if (r.verdict.code === "H3" && r.reach) {
+    for (const spot of r.reach.tripped) {
       const p = at(spot);
-      out.push(`::warning file=${prop(p.file)},line=${p.line},title=${prop("green: no test reaches this line")}::${msg(`${r.mutate.engine.name} placed mutants on this changed line and no test in ${r.check?.label ?? "the check"} reached one`)}`);
+      out.push(`::warning file=${prop(p.file)},line=${p.line},title=${prop("green: no test reaches this line")}::${msg(`green's tripwire on this changed line did not go off in a full run of ${r.check?.label ?? "the check"}`)}`);
     }
   } else if ((s === "hollow" || s === "unproven") && r.mutate) {
     for (const m of r.mutate.ran.filter((x) => x.result === "survived")) {

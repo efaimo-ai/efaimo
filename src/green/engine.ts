@@ -39,9 +39,8 @@ interface Pos {
 
 export interface MutationReport {
   framework: { name: string; version: string | null };
+  /** `covered`: the engine names a test that ran the mutant, a claim that its line is reached */
   files: Map<string, { source: string | null; mutants: Array<{ op: string; status: string; start: Pos; end: Pos | null; replacement: string | null; covered: boolean }> }>;
-  /** per-test coverage was on, and no test ran any mutated line: every survivor was reached by nothing */
-  uncovered: boolean;
 }
 
 const isPos = (p: unknown): p is Pos => !!p && Number.isInteger((p as Pos).line) && Number.isInteger((p as Pos).column) && (p as Pos).line >= 1 && (p as Pos).column >= 1;
@@ -54,7 +53,6 @@ export function parseReport(json: unknown, from: string): MutationReport {
   const out: MutationReport = {
     framework: { name: typeof fw?.name === "string" && fw.name ? fw.name : "a mutation report", version: typeof fw?.version === "string" ? fw.version : null },
     files: new Map(),
-    uncovered: false,
   };
   for (const [name, f] of Object.entries(files as Record<string, { source?: unknown; mutants?: unknown }>)) {
     if (!Array.isArray(f?.mutants)) continue;
@@ -62,19 +60,10 @@ export function parseReport(json: unknown, from: string): MutationReport {
     for (const m of f.mutants as Array<Record<string, unknown>>) {
       const loc = m?.location as { start?: unknown; end?: unknown } | undefined;
       if (typeof m?.status !== "string" || !isPos(loc?.start)) continue;
-      mutants.push({ op: typeof m.mutatorName === "string" ? m.mutatorName : "?", status: m.status, start: loc.start, end: isPos(loc.end) ? loc.end : null, replacement: typeof m.replacement === "string" ? m.replacement : null, covered: Array.isArray(m.coveredBy) });
+      mutants.push({ op: typeof m.mutatorName === "string" ? m.mutatorName : "?", status: m.status, start: loc.start, end: isPos(loc.end) ? loc.end : null, replacement: typeof m.replacement === "string" ? m.replacement : null, covered: Array.isArray(m.coveredBy) && m.coveredBy.length > 0 });
     }
     out.files.set(name, { source: typeof f.source === "string" ? f.source : null, mutants });
   }
-  // Stryker makes its coverage table the first time a test runs a mutated line. When no test runs any, the report has no
-  // coverage at all and every test ran against every mutant, so under per-test coverage those survivors were never reached.
-  const cfg = (json as { config?: { coverageAnalysis?: unknown; testRunner?: unknown } }).config;
-  const all = [...out.files.values()].flatMap((x) => x.mutants);
-  out.uncovered =
-    (cfg?.coverageAnalysis === "perTest" || cfg?.coverageAnalysis === "all") &&
-    cfg.testRunner !== "command" &&
-    all.some((m) => m.status === "Survived") &&
-    all.every((m) => !m.covered && !["Killed", "Timeout", "NoCoverage"].includes(m.status));
   return out;
 }
 
@@ -96,6 +85,8 @@ export interface Proposed {
   line: number;
   op: string;
   reported: Reported;
+  /** the engine names a test that ran it */
+  covered: boolean;
   /** what makes this mutant: [a, b) of the file's text becomes `text`. null when the report does not say. */
   swap: { file: string; a: number; b: number; text: string } | null;
 }
@@ -112,8 +103,8 @@ function inChange(name: string, changed: string[], prefix: string): string | nul
 
 /**
  * The report's mutants that start on a line the change added. A file whose copy
- * in the report differs from the judged tree is left out whole (`stale`): its
- * line numbers belong to other code.
+ * in the report differs from the judged tree, or that has no copy to compare, is
+ * left out whole (`stale`): its line numbers may belong to other code.
  */
 export function onChangedLines(rep: MutationReport, added: Map<string, number[]>, read: (p: string) => string | null, prefix = ""): { mutants: Proposed[]; stale: string[] } {
   const changed = [...added.keys()];
@@ -125,7 +116,7 @@ export function onChangedLines(rep: MutationReport, added: Map<string, number[]>
     const text = read(file);
     if (text === null) continue;
     const lf = (s: string) => s.replace(/\r\n/g, "\n");
-    if (f.source !== null && lf(f.source) !== lf(text)) {
+    if (f.source === null || lf(f.source) !== lf(text)) {
       stale.push(file);
       continue;
     }
@@ -139,7 +130,7 @@ export function onChangedLines(rep: MutationReport, added: Map<string, number[]>
       const a = off(m.start);
       const b = m.end ? off(m.end) : null;
       const swap = m.replacement !== null && a !== null && b !== null && a <= b && b <= text.length && text.slice(a, b) !== m.replacement ? { file, a, b, text: m.replacement } : null;
-      mutants.push({ file, line: m.start.line, op: m.op, reported: rep.uncovered && m.status === "Survived" ? "unreached" : mapStatus(m.status), swap });
+      mutants.push({ file, line: m.start.line, op: m.op, reported: mapStatus(m.status), covered: m.covered, swap });
     }
   }
   return { mutants, stale };

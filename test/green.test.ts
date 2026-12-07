@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,8 +12,9 @@ import { setEnv } from "../src/green/proc.js";
 import { splitArgs } from "../src/green/runners.js";
 import { decide, exitCode, mutantEvidence, type Evidence } from "../src/green/verdict.js";
 import { PrettyUi, wrap } from "../src/green/render.js";
-import { spans, type GreenReport } from "../src/green/green.js";
-import { findStryker, loadReport, mapStatus, onChangedLines, parseReport, strykerRanges } from "../src/green/engine.js";
+import { spans, toConfirm, type GreenReport } from "../src/green/green.js";
+import { findStryker, loadReport, mapStatus, onChangedLines, parseReport, strykerRanges, type Reported } from "../src/green/engine.js";
+import { plant, readMarks, tripwireSpots } from "../src/green/tripwire.js";
 
 const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "mutation-report", "stryker.json");
 
@@ -63,20 +65,27 @@ describe("green verdict rules", () => {
     expect(decide(ev({ reverse: { cls: "load", stable: true }, mutants: { killed: 0, survived: 5, other: 0, sane: true } })).code).toBe("G2");
   });
 
-  it("H3 when a coverage engine reached none of three or more mutants on the changed lines and each stayed green here", () => {
-    const un = { killed: 0, survived: 3, other: 0, sane: true, unreached: 3, reached: 0 };
-    const v = decide(ev({ mutants: un }));
+  it("H3 only on green's own tripwires: three or more on changed lines, none went off, and the run with them passed", () => {
+    const silent = { tripped: 3, marked: 0, pass: true };
+    const v = decide(ev({ reach: silent }));
     expect([v.status, v.code, v.rule, v.level, exitCode(v)]).toEqual(["hollow", "H3", "h3-unreached@1", 2, 1]);
     // before H4: the tests pass on the base too, and the reason is that nothing reaches the lines
-    expect(decide(ev({ reverse: { cls: "pass", stable: true }, mutants: un })).code).toBe("H3");
-    expect(decide(ev({ reverse: { cls: "load", stable: true }, mutants: un })).code).toBe("H3");
-    expect(decide(ev({ mutants: { ...un, survived: 2, unreached: 2 } })).code).toBe("G2");
-    // the engine saw a test reach one of them, the reverse probe failed on an assertion, or the clean tree failed
-    expect(decide(ev({ mutants: { ...un, reached: 1 } })).code).toBe("G2");
-    expect(decide(ev({ reverse: { cls: "assert", stable: false }, mutants: un })).code).toBe("G2");
-    expect(decide(ev({ mutants: { ...un, sane: false } })).code).toBe("G2");
+    const h4 = { reverse: { cls: "pass" as const, stable: true }, mutants: { killed: 0, survived: 3, other: 0, sane: true } };
+    expect(decide(ev({ ...h4, reach: silent })).code).toBe("H3");
+    expect(decide(ev({ reverse: { cls: "load", stable: true }, reach: silent })).code).toBe("H3");
+    // a tripwire went off, fewer than three went in, or the run with them failed: no proof
+    expect(decide(ev({ ...h4, reach: { ...silent, marked: 1 } })).code).toBe("H4");
+    expect(decide(ev({ reach: { ...silent, tripped: 2 } })).code).toBe("G2");
+    expect(decide(ev({ reach: { ...silent, pass: false } })).code).toBe("G2");
+    // an engine says a test reaches one, the reverse probe failed on an assertion, or the clean tree failed after the mutants
+    expect(decide(ev({ reach: silent, mutants: { killed: 0, survived: 3, other: 0, sane: true, reached: 1 } })).code).toBe("G2");
+    expect(decide(ev({ reverse: { cls: "assert", stable: false }, reach: silent })).code).toBe("G2");
+    expect(decide(ev({ reach: silent, mutants: { killed: 0, survived: 3, other: 0, sane: false } })).code).toBe("G2");
     // a mutant green ran and the check caught decides solid first
-    expect(decide(ev({ mutants: { ...un, killed: 1 } })).code).toBe("G3");
+    expect(decide(ev({ reach: silent, mutants: { killed: 1, survived: 2, other: 0, sane: true } })).code).toBe("G3");
+    // survivors an engine called unreached are not proof: without tripwires there is no H3
+    const said = [1, 2, 3].map((n) => ({ at: `a.ts:${n}`, reported: "unreached", result: "survived" }));
+    expect(decide(ev({ reverse: { cls: "load", stable: true }, mutants: mutantEvidence(said, true) })).code).toBe("G2");
   });
 
   it("an engine's word, or a report made elsewhere, never decides until green runs the mutant alone", () => {
@@ -88,11 +97,20 @@ describe("green verdict rules", () => {
     expect(decide(ev({ mutants: mutantEvidence(rows, true) })).code).toBe("G2");
     const ranOne = rows.map((m, i) => (i === rows.findIndex((x) => x.reported === "killed") ? { ...m, result: "killed" } : m));
     expect(decide(ev({ mutants: mutantEvidence(ranOne, true) })).rule).toBe("g3-mutant-killed@1");
-    // unreached rows count toward H3 only once each stayed green in green's own run
-    const un = [1, 2, 3].map((n) => ({ at: `a.ts:${n}`, reported: "unreached" }));
-    expect(decide(ev({ mutants: mutantEvidence(un, true) })).code).toBe("G2");
-    expect(mutantEvidence(un.map((m) => ({ ...m, result: "survived" })), true)).toEqual({ killed: 0, survived: 3, other: 0, sane: true, unreached: 3, reached: 0 });
-    expect(decide(ev({ mutants: mutantEvidence(un.map((m) => ({ ...m, result: "survived" })), true) })).code).toBe("H3");
+    // an engine's claim that a test reaches a line holds H3 back, counted on every row, whether green ran it or not
+    const silent = { tripped: 3, marked: 0, pass: true };
+    const survived = [1, 2, 3].map((n) => ({ at: `a.ts:${n}`, reported: "unreached", result: "survived" }));
+    expect(decide(ev({ reach: silent, mutants: mutantEvidence(survived, true) })).code).toBe("H3");
+    expect(decide(ev({ reach: silent, mutants: mutantEvidence([...survived, { reported: "killed" }], true) })).code).toBe("G2");
+    expect(decide(ev({ reach: silent, mutants: mutantEvidence([...survived, { reported: "survived", covered: true }], true) })).code).toBe("G2");
+    // a survivor with no test named claims nothing either way
+    expect(mutantEvidence([...survived, { reported: "survived" }], true)).toEqual({ killed: 0, survived: 3, other: 0, sane: true, reached: 0 });
+  });
+
+  it("runs an engine's claimed kills first, then the unreached, then the survivors, one mutant per line before a second", () => {
+    const c = (at: string, reported: Reported) => ({ row: { at, op: "X", reported }, swap: { file: "a.ts", a: 0, b: 1, text: "x" } });
+    const order = toConfirm([c("a.ts:1", "survived"), c("a.ts:1", "survived"), c("a.ts:2", "unreached"), c("a.ts:3", "killed"), c("a.ts:4", "other"), { ...c("a.ts:5", "killed"), swap: null }, c("a.ts:6", "survived")]);
+    expect(order.map((x) => `${x.row.at} ${x.row.reported}`)).toEqual(["a.ts:3 killed", "a.ts:2 unreached", "a.ts:1 survived", "a.ts:6 survived", "a.ts:1 survived"]);
   });
 });
 
@@ -270,22 +288,22 @@ describe("green mutation engines", () => {
     expect(apply(mutants[1]!).split("\r\n")[1]).toBe('  if (n !== 0) return "zero";');
     expect(apply(mutants[7]!).split("\r\n")[3]).toBe('  return n >= 0 ? "neg" : "some";');
     expect(apply(mutants[9]!)).toBe("export const twice = (n: number) => n / 2;\n");
-    // no replacement in the report (a PIT conversion, say): it is shown, and green cannot run it
+    // no replacement in the report (a PIT conversion, say): green cannot run it and leaves it out with a gap
     expect(mutants[8]!.swap).toBeNull();
   });
 
-  it("reads survivors of a per-test coverage run that has no coverage at all as unreached, and nothing else", () => {
+  it("reads a survivor as a survivor whatever coverage the report has, a named test as a claim of reach, and no source as stale", () => {
     const survivor = { mutatorName: "X", status: "Survived", replacement: "b", location: { start: { line: 1, column: 1 }, end: { line: 1, column: 2 } } };
     const run = (mutants: object[], config: object) => parseReport({ config, files: { "a.ts": { source: "a\n", mutants } } }, "r");
-    const said = (r: ReturnType<typeof parseReport>) => onChangedLines(r, new Map([["a.ts", [1]]]), () => "a\n").mutants.map((m) => m.reported);
+    const said = (r: ReturnType<typeof parseReport>) => onChangedLines(r, new Map([["a.ts", [1]]]), () => "a\n").mutants.map((m) => [m.reported, m.covered]);
     const vitest = { coverageAnalysis: "perTest", testRunner: "vitest" };
-    expect(said(run([survivor, survivor], vitest))).toEqual(["unreached", "unreached"]);
-    // a covered mutant, a kill, the command runner, or coverage off: Stryker's survived stands
-    expect(said(run([survivor, { ...survivor, coveredBy: ["0"] }], vitest))).toEqual(["survived", "survived"]);
-    expect(said(run([survivor, { ...survivor, status: "Killed" }], vitest))).toEqual(["survived", "killed"]);
-    expect(said(run([survivor], { coverageAnalysis: "perTest", testRunner: "command" }))).toEqual(["survived"]);
-    expect(said(run([survivor], { coverageAnalysis: "off", testRunner: "vitest" }))).toEqual(["survived"]);
-    expect(said(run([survivor], {}))).toEqual(["survived"]);
+    // per-test coverage and no coverage at all (no test ran a mutated line, or one ran it in a child process): survived, no claim
+    expect(said(run([survivor, survivor], vitest))).toEqual([["survived", false], ["survived", false]]);
+    const cov = [{ ...survivor, coveredBy: ["0"] }, { ...survivor, coveredBy: [] }, { ...survivor, status: "NoCoverage", coveredBy: [] }];
+    expect(said(run(cov, vitest))).toEqual([["survived", true], ["survived", false], ["unreached", false]]);
+    // a file the report gives no source for cannot be checked against the judged tree, so it is left out like a stale one
+    const bare = parseReport({ files: { "a.ts": { mutants: [survivor] } } }, "r");
+    expect(onChangedLines(bare, new Map([["a.ts", [1]]]), () => "a\n")).toEqual({ mutants: [], stale: ["a.ts"] });
   });
 
   it("refuses a file that is not a report, and reads a path from where the engine ran", () => {
@@ -315,6 +333,49 @@ describe("green mutation engines", () => {
       expect(findStryker(root, "")?.config).toBeNull();
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("green tripwires", () => {
+  const at = (text: string) => tripwireSpots(text, Array.from({ length: text.split("\n").length - 1 }, (_, i) => i + 1)).spots.map((s) => s.line);
+
+  it("go only where a statement can start", () => {
+    expect(at('export function label(n) {\n  if (n === 0) return "zero";\n  if (n > 9) return "many";\n  return n < 0 ? "neg" : "some";\n}\n')).toEqual([1, 2, 3, 4]);
+    // a continued expression, a branch without braces and a for header, a template literal
+    expect(at('export const label = (n) =>\n  n === 0 ? "zero"\n  : n > 9 ? "many"\n  : n < 0 ? "neg" : "some";\n')).toEqual([1]);
+    expect(at("if (x)\n  foo();\nelse\n  bar();\nfor (let i = 0;\n  i < 3;\n  i++) baz();\n")).toEqual([1, 5]);
+    expect(at("const s = `a\n${b}\nc`;\nfoo();\n")).toEqual([1, 4]);
+    // a class body, an object literal, a type: only the blocks inside a method or a function
+    expect(at("export class A extends mixin(B) {\n  x = 1;\n  foo(): number {\n    return this.x;\n  }\n}\n")).toEqual([1, 4]);
+    expect(at("const o = {\n  a: 1,\n  b() {\n    return 2;\n  },\n};\nfoo();\n")).toEqual([1, 4, 7]);
+    expect(at("interface I {\n  f: () => {\n    b: string;\n  };\n}\nfunction g(): { a: number } {\n  return { a: 1 };\n}\n")).toEqual([1, 7]);
+    // a case label and the statement right after it, the while of a do loop
+    expect(at("switch (x) {\n  case 1:\n    a();\n    b();\n}\ndo {\n  c();\n}\nwhile (x);\n")).toEqual([1, 4, 6, 7]);
+    // brackets that do not balance once strings and comments are set aside (a regular expression here): none in that file
+    expect(at("const r = /[(]/;\nfoo();\nbar();\n")).toEqual([]);
+  });
+
+  it("record each line any process of the check runs, in ESM and CommonJS, and no line moves", () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "green-tripwire-")));
+    try {
+      const marks = path.join(dir, "marks.txt");
+      const lab = 'function label(n) {\n  if (n === 0) return "zero";\n  if (n > 9) return "many";\n  return n < 0 ? "neg" : "some";\n}\n';
+      const esm = plant("export " + lab, "src/lab.mjs", tripwireSpots("export " + lab, [2, 3, 4]).spots, marks);
+      expect(esm.split("\n")).toHaveLength(lab.split("\n").length);
+      fs.writeFileSync(path.join(dir, "lab.mjs"), esm);
+      fs.writeFileSync(path.join(dir, "run.mjs"), 'import { label } from "./lab.mjs";\nconsole.log(label(0));\n');
+      // a child process that inherits nothing of green's environment, and runs line 2 only
+      expect(execFileSync(process.execPath, [path.join(dir, "run.mjs")], { env: {}, encoding: "utf8" }).trim()).toBe("zero");
+      expect([...readMarks(marks)]).toEqual(["src/lab.mjs:2"]);
+      fs.rmSync(marks);
+      const cjs = lab + "module.exports = label;\n";
+      fs.writeFileSync(path.join(dir, "lab.cjs"), plant(cjs, "src/lab.cjs", tripwireSpots(cjs, [2, 3, 4]).spots, marks));
+      expect(execFileSync(process.execPath, ["-e", "console.log(require('./lab.cjs')(20))"], { cwd: dir, encoding: "utf8" }).trim()).toBe("many");
+      expect([...readMarks(marks)].sort()).toEqual(["src/lab.cjs:2", "src/lab.cjs:3"]);
+      expect(readMarks(path.join(dir, "none.txt")).size).toBe(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });

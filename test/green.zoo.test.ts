@@ -85,6 +85,30 @@ async function judge(dir: string, extra: Partial<Parameters<typeof runGreen>[0]>
 const PKG = (test: string) => JSON.stringify({ name: "zoo", private: true, type: "module", scripts: { test } });
 const T = { timeout: 120_000 };
 
+// The shapes that got H3 without proof before the tripwire: the changed lines are reached, by a child process a test
+// spawns or by a test that notices nothing, and an engine or a report said no test reaches them.
+const LAB_BASE = 'export function label(n) {\n  return "x";\n}\n';
+const LAB = 'export function label(n) {\n  if (n === 0) return "zero";\n  if (n > 9) return "many";\n  return n < 0 ? "neg" : "some";\n}\n';
+const T0 = `import { test, expect } from "vitest";\ntest("a", () => expect(1).toBe(1));\n`;
+const RUN = 'import { label } from "./lab.mjs";\nfor (const n of [0, 5, 20, -1]) console.log(label(n));\n';
+const T_CHILD = `import { test, expect } from "vitest";\nimport { execFileSync } from "node:child_process";\nimport { fileURLToPath } from "node:url";\ntest("a", () => expect(1).toBe(1));\ntest("cli runs", () => { const out = execFileSync(process.execPath, [fileURLToPath(new URL("./run.mjs", import.meta.url))], { encoding: "utf8" }); expect(out.length).toBeGreaterThan(0); });\n`;
+const T_INPROC = `import { test, expect } from "vitest";\nimport { label } from "./lab.mjs";\ntest("a", () => expect(1).toBe(1));\ntest("label runs", () => { for (const n of [0, 5, 20, -1]) label(n); expect(true).toBe(true); });\n`;
+const UNREACHED = 'export function label(n: number) {\n  if (n === 0) return "zero";\n  if (n > 9) return "many";\n  return n < 0 ? "neg" : "some";\n}\n';
+
+/** A hand-made mutation-testing-report-schema report on src/lab.mjs lines 2, 3 and 4, every mutant with `status`. */
+function labReport(name: string, status: string, replacement = true): string {
+  const at = (line: number, c1: number, c2: number) => ({ start: { line, column: c1 }, end: { line, column: c2 } });
+  const mutants = [
+    { id: "1", mutatorName: "EqualityOperator", replacement: "n !== 0", location: at(2, 7, 14), status },
+    { id: "2", mutatorName: "EqualityOperator", replacement: "n >= 9", location: at(3, 7, 12), status },
+    { id: "3", mutatorName: "EqualityOperator", replacement: "n <= 0", location: at(4, 10, 15), status },
+  ].map((m) => (replacement ? m : { ...m, replacement: undefined }));
+  const file = path.join(fs.realpathSync(os.tmpdir()), `green-report-${name}-${process.pid}.json`);
+  made.push(file);
+  fs.writeFileSync(file, JSON.stringify({ schemaVersion: "2", thresholds: { high: 80, low: 60 }, files: { "src/lab.mjs": { language: "javascript", source: LAB, mutants } }, framework: { name: "StrykerJS", version: "10.1.1" } }));
+  return file;
+}
+
 describe("green zoo: vitest", () => {
   it("H1: a new app outside the projects the check runs", T, async () => {
     const z = zoo({
@@ -174,6 +198,68 @@ describe("green zoo: vitest", () => {
     ]);
   });
 
+  it("never H3 when the changed lines run, in a child process or in the test, whatever a report says about them", T, async () => {
+    const z = zoo({ "package.json": PKG("vitest run"), "src/lab.mjs": LAB_BASE, "src/run.mjs": RUN, "src/lab.test.ts": T0 });
+    z.commit({ "src/lab.mjs": LAB, "src/lab.test.ts": T_CHILD });
+    const lines = ["src/lab.mjs:2", "src/lab.mjs:3", "src/lab.mjs:4"];
+    const child = await judge(z.dir);
+    expect([child.verdict.code, child.reverse?.cls], child.verdict.reason).toEqual(["H4", "pass"]);
+    expect(child.reach).toMatchObject({ tripped: lines, marked: lines, pass: true });
+    // a report that calls all three lines NoCoverage: shown, run, and still H4
+    const said = await judge(z.dir, { mutationReport: labReport("child", "NoCoverage"), cache: false });
+    expect([said.verdict.code, said.mutate?.engine.inferred], said.verdict.reason).toEqual(["H4", true]);
+    expect(said.mutate?.ran.map((m) => [m.reported, m.result])).toEqual(Array(3).fill(["unreached", "survived"]));
+    expect(said.reach?.marked).toEqual(lines);
+    // the same with a test that calls label itself and checks nothing
+    z.commit({ "src/lab.test.ts": T_INPROC });
+    const inproc = await judge(z.dir, { mutationReport: labReport("inproc", "NoCoverage"), base: "HEAD~2", cache: false });
+    expect([inproc.verdict.code, inproc.reach?.marked], inproc.verdict.reason).toEqual(["H4", lines]);
+  });
+
+  it("a new module whose new test runs it in a child process stays unproven, with or without a report", T, async () => {
+    const z = zoo({ "package.json": PKG("vitest run"), "src/a.test.ts": T0 });
+    z.commit({ "src/lab.mjs": LAB, "src/run.mjs": RUN, "src/lab.test.ts": T_CHILD });
+    for (const extra of [{}, { mutationReport: labReport("new", "NoCoverage"), cache: false }]) {
+      const r = await judge(z.dir, extra);
+      expect([r.verdict.status, r.verdict.code, r.reverse?.cls], r.verdict.reason).toEqual(["unproven", "G2", "load"]);
+      expect(r.reach?.marked).toEqual(["src/lab.mjs:1", "src/lab.mjs:2", "src/lab.mjs:3", "src/lab.mjs:4"]);
+    }
+  });
+
+  it("H3: tripwires on a new module no test imports stay silent through a full run", T, async () => {
+    const z = zoo({ "package.json": PKG("vitest run"), "src/fmt.ts": "export const fmt = (n: number) => String(n);\n", "src/fmt.test.ts": `import { test, expect } from "vitest";\nimport { fmt } from "./fmt";\ntest("fmt", () => expect(fmt(1)).toBe("1"));\n` });
+    z.commit({ "src/label.ts": UNREACHED });
+    const r = await judge(z.dir);
+    expect([r.verdict.status, r.verdict.code, r.verdict.rule], r.verdict.reason).toEqual(["hollow", "H3", "h3-unreached@1"]);
+    expect(r.reach).toMatchObject({ tripped: ["src/label.ts:1", "src/label.ts:2", "src/label.ts:3", "src/label.ts:4"], marked: [], refused: 0, pass: true });
+    expect(r.verdict.reason).toBe("no test reaches the changed lines src/label.ts:1-4: none of the 4 tripwires green put on them went off in a full run of npm test");
+    // line 1 holds no operator, so it takes a tripwire and no mutant
+    expect(r.mutate?.ran.map((m) => [m.at, m.result])).toEqual([2, 3, 4].map((n) => [`src/label.ts:${n}`, "survived"]));
+  });
+
+  it("no H3 where a tripwire cannot go: a new module written as one continued expression", T, async () => {
+    const z = zoo({ "package.json": PKG("vitest run"), "src/a.test.ts": T0 });
+    z.commit({ "src/label.ts": 'export const label = (n: number) =>\n  n === 0 ? "zero"\n  : n > 9 ? "many"\n  : n < 0 ? "neg" : "some";\n' });
+    const r = await judge(z.dir);
+    expect([r.verdict.status, r.verdict.code], r.verdict.reason).toEqual(["unproven", "G2"]);
+    expect(r.reach).toBeNull();
+    expect(r.gaps).toContain("only 1 of the 4 changed lines can take a tripwire, so green cannot show whether a test reaches them");
+  });
+
+  it("a report whose mutants have no replacement does not stop the mutants: green says so and places its own", T, async () => {
+    const z = zoo({ "package.json": PKG("vitest run"), "src/a.test.ts": T0 });
+    const t = `import { test, expect } from "vitest";\nimport { label } from "./lab.mjs";\ntest("label", () => { expect(label(0)).toBe("zero"); expect(label(20)).toBe("many"); expect(label(-1)).toBe("neg"); expect(label(5)).toBe("some"); });\n`;
+    z.commit({ "src/lab.mjs": LAB, "src/lab.test.ts": t });
+    const r = await judge(z.dir, { mutationReport: labReport("bare", "Killed", false) });
+    expect([r.verdict.code, r.verdict.rule, r.mutate?.engine.name], r.verdict.reason).toEqual(["G3", "g3-mutant-killed@1", "built-in"]);
+    expect(r.gaps).toEqual(
+      expect.arrayContaining([
+        "the mutation report gives no replacement green can apply for 3 of its 3 mutants on the changed lines, so those were left out",
+        "none of the mutation report's mutants on the changed lines can be run alone here, so the report was not used",
+      ]),
+    );
+  });
+
   it("red is not judged", T, async () => {
     const z = zoo({ "package.json": PKG("vitest run"), "src/a.test.ts": `import { test, expect } from "vitest";\ntest("a", () => expect(1).toBe(1));\n` });
     z.commit({ "src/a.test.ts": `import { test, expect } from "vitest";\ntest("a", () => expect(1).toBe(2));\n` });
@@ -257,25 +343,33 @@ describe("green zoo: what green remembers", () => {
 // One real StrykerJS run, with @stryker-mutator/core and its vitest runner fetched from the npm registry into the
 // zoo folder: slow and online, so it runs only with EFAIMO_GREEN_STRYKER=1.
 describe.skipIf(process.env.EFAIMO_GREEN_STRYKER !== "1")("green zoo: StrykerJS from the npm registry", () => {
-  it("H3 from StrykerJS's coverage, then solid from a kill it placed and green ran alone", { timeout: 900_000 }, async () => {
+  it("StrykerJS proposes and green decides: H3 only by tripwire, never on lines a child process runs, and solid from a kill it placed", { timeout: 900_000 }, async () => {
     const z = zoo(
       {
         "package.json": PKG("vitest run"),
         "stryker.config.json": JSON.stringify({ testRunner: "vitest", concurrency: 4 }) + "\n",
         "src/fmt.ts": "export const fmt = (n: number) => String(n);\n",
         "src/fmt.test.ts": `import { test, expect } from "vitest";\nimport { fmt } from "./fmt";\ntest("fmt", () => expect(fmt(1)).toBe("1"));\n`,
+        "src/lab.mjs": LAB_BASE,
+        "src/run.mjs": RUN,
+        "src/lab.test.ts": T0,
       },
       { vitest: false, install: ["@stryker-mutator/core@10.1.1", "@stryker-mutator/vitest-runner@10.1.1", "vitest@4.1.12"] },
     );
-    // a new function in a module the tests load, and no test calls it
-    z.commit({ "src/fmt.ts": 'export const fmt = (n: number) => String(n);\nexport function label(n: number) {\n  if (n === 0) return "zero";\n  if (n > 9) return "many";\n  return n < 0 ? "neg" : "some";\n}\n' });
+    // a new module no test imports: StrykerJS sees no coverage at all and calls its mutants survived; the tripwires decide
+    z.commit({ "src/label.ts": UNREACHED });
     const h3 = await judge(z.dir, { budgetMs: 600_000 });
-    expect([h3.verdict.status, h3.verdict.code, h3.verdict.rule]).toEqual(["hollow", "H3", "h3-unreached@1"]);
+    expect([h3.verdict.status, h3.verdict.code, h3.verdict.rule], h3.verdict.reason).toEqual(["hollow", "H3", "h3-unreached@1"]);
     expect(h3.mutate?.engine).toEqual({ name: "StrykerJS", version: "10.1.1", inferred: false });
-    expect(new Set(h3.mutate?.ran.map((m) => m.reported))).toEqual(new Set(["unreached"]));
-    expect(h3.mutate?.ran.filter((m) => m.result === "survived").length).toBeGreaterThanOrEqual(3);
-    expect(h3.verdict.reason).toMatch(/^no test reaches the changed lines src\/fmt\.ts:3-5: StrykerJS covered none of the 15 mutants it placed there, and npm test stayed green with 10 of them$/);
+    expect(new Set(h3.mutate?.ran.map((m) => m.reported))).toEqual(new Set(["survived"]));
+    expect(h3.reach).toMatchObject({ tripped: ["src/label.ts:1", "src/label.ts:2", "src/label.ts:3", "src/label.ts:4"], marked: [], pass: true });
     expect(h3.gaps).toEqual([]);
+
+    // 020's verification: a test runs every changed line in a child process, where StrykerJS's coverage cannot see it
+    z.commit({ "src/lab.mjs": LAB, "src/lab.test.ts": T_CHILD });
+    const child = await judge(z.dir, { budgetMs: 600_000 });
+    expect([child.verdict.code, child.reverse?.cls, child.mutate?.engine.name], child.verdict.reason).toEqual(["H4", "pass", "StrykerJS"]);
+    expect(child.reach?.marked).toEqual(["src/lab.mjs:2", "src/lab.mjs:3", "src/lab.mjs:4"]);
 
     // a new module with its test: it cannot load on the base, so a mutant decides
     z.commit({
@@ -286,7 +380,7 @@ describe.skipIf(process.env.EFAIMO_GREEN_STRYKER !== "1")("green zoo: StrykerJS 
     expect([g3.reverse?.cls, g3.verdict.rule, g3.mutate?.engine.name]).toEqual(["load", "g3-mutant-killed@1", "StrykerJS"]);
     expect(g3.mutate?.ran.find((m) => m.result === "killed")).toMatchObject({ reported: "killed" });
     expect(g3.verdict.reason).toMatch(/placed by StrykerJS\)$/);
-    console.log(JSON.stringify({ h3: { reason: h3.verdict.reason, placed: h3.mutate?.ran.length, ms: h3.ms }, g3: { reason: g3.verdict.reason, placed: g3.mutate?.ran.length, ms: g3.ms } }));
+    console.log(JSON.stringify({ h3: { reason: h3.verdict.reason, placed: h3.mutate?.ran.length, ms: h3.ms }, child: { reason: child.verdict.reason, ms: child.ms }, g3: { reason: g3.verdict.reason, placed: g3.mutate?.ran.length, ms: g3.ms } }));
   });
 });
 

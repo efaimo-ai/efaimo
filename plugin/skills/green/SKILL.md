@@ -36,7 +36,7 @@ would run the tests yourself.
 | solid | the check failed because of the change, on purpose | report it with the reason and the replay id |
 | hollow | changed test files never ran, or the check ran 0 tests | fix the config that leaves them out; do not say the tests pass |
 | hollow | a planted failing test did not turn the check red | fix what swallows the failure (a pipe, `continue-on-error`, a retry) |
-| hollow | no test reaches the changed lines (a coverage engine such as StrykerJS found none) | write a test that calls the changed code |
+| hollow | no test reaches the changed lines (tripwires green put on them stayed silent through a full run) | write a test that calls the changed code |
 | hollow | the tests also pass on the base and every mutant survived | write an assertion that fails without the change |
 | unproven | the check ran and can fail, but nothing made it fail yet | say the change is untested by the check, or pin it with a test |
 | red | the check fails | fix the failure first |

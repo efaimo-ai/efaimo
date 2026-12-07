@@ -110,11 +110,11 @@ export class PrettyUi implements GreenUi {
     } else if (v.code === "H2" && r.canary) {
       for (const s of r.canary.spots) notes.push(`${s.file}: ${s.result === "failed" ? "failed" : s.result === "passed" ? "reported as passing" : s.result}`);
       notes.push(`exit ${r.canary.asWrittenExit ?? r.canary.exit} with a failing test in the run`);
-    } else if (v.code === "H3" && r.mutate) {
-      const there = r.mutate.ran.filter((m) => m.reported === "unreached");
-      for (const sp of spans(there.map((m) => m.at))) {
-        const n = there.filter((m) => sp.startsWith(m.at.slice(0, m.at.lastIndexOf(":") + 1))).length;
-        detail.push(sp.length + 2 + plural(n, "mutant").length <= width ? sp + "  " + this.dim(plural(n, "mutant")) : sp);
+    } else if (v.code === "H3" && r.reach) {
+      const there = r.reach.tripped;
+      for (const sp of spans(there)) {
+        const n = there.filter((at) => sp.startsWith(at.slice(0, at.lastIndexOf(":") + 1))).length;
+        detail.push(sp.length + 2 + plural(n, "silent tripwire").length <= width ? sp + "  " + this.dim(plural(n, "silent tripwire")) : sp);
       }
     } else if (v.code === "G3" && v.rule?.startsWith("g3-rev") && r.reverse?.first) {
       notes.push(r.reverse.first);
