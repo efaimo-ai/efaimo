@@ -394,6 +394,38 @@ export function mutantsFor(
  * blank: nothing that can bear load. A changed string counts as behaviour; a
  * Python docstring counts as a comment.
  */
+/**
+ * The changed lines whose code, comments and spacing aside, a removed line of the same file already had, one removed
+ * line for each: a trailing comment edited, or a line re-indented. A mutant there tests code the change did not touch,
+ * and a test that catches it would credit the change with load it does not carry. Strings count as code.
+ */
+export function sameCode(head: string, added: number[], base: string, removed: number[], lang: Lang): Set<number> {
+  const code = (text: string, lines: number[]) => {
+    const mask = codeMask(text, lang);
+    const starts = [0];
+    for (let k = 0; k < text.length; k++) if (text[k] === "\n") starts.push(k + 1);
+    return lines.map((ln) => {
+      const a = starts[ln - 1];
+      if (a === undefined) return "";
+      const b = ln < starts.length ? starts[ln]! - 1 : text.length;
+      let s = "";
+      for (let k = a; k < b; k++) if (mask[k] !== 2) s += text[k];
+      return s.replace(/\s+/g, " ").trim();
+    });
+  };
+  const left = new Map<string, number>();
+  for (const c of code(base, removed)) left.set(c, (left.get(c) ?? 0) + 1);
+  const same = new Set<number>();
+  code(head, added).forEach((c, i) => {
+    const n = left.get(c);
+    if (c && n) {
+      left.set(c, n - 1);
+      same.add(added[i]!);
+    }
+  });
+  return same;
+}
+
 export function onlyInert(sides: Array<{ text: string; lines: number[]; lang: Lang }>): boolean {
   for (const { text, lines, lang } of sides) {
     const mask = codeMask(text, lang);

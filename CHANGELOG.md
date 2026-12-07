@@ -50,6 +50,11 @@ All notable changes to efaimo are documented here. Format follows
 
 ### Fixed
 
+- `efaimo green`: a changed line whose code the base already had, where only a
+  trailing comment or the spacing changed, takes no mutant. A test that reached
+  such a line could make the change solid (G3) for code it did not touch, as on
+  google/uuid `d55c313` while the Go runner was tried. When no mutant is left,
+  a gap line says how many lines changed only a comment or spacing.
 - `efaimo green`: a canary planted beside a test file at the repository
   root was read as never collected, because its path kept a leading `./`
   that the runner's report does not have.

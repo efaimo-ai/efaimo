@@ -458,6 +458,16 @@ describe("green zoo: node --test", () => {
     const r = await judge(z.dir);
     expect([r.check?.runner, r.verdict.rule]).toEqual(["node", "g3-rev-assert@1"]);
   });
+
+  it("a trailing comment edited on a tested line takes no mutant, so a test that reaches the line cannot make the change solid", T, async () => {
+    const clamp = (c: string) => `export function clamp(n) {\n  if (n > 10) return 0;${c}\n  return n;\n}\n`;
+    const t = (n: string, body: string) => `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { clamp } from "../src/clamp.mjs";\ntest("${n}", () => { ${body} });\n`;
+    const z = zoo({ "package.json": PKG("node --test"), "src/clamp.mjs": clamp(""), "test/clamp.test.mjs": t("clamps", "assert.equal(clamp(11), 0); assert.equal(clamp(10), 10);") }, { vitest: false });
+    z.commit({ "src/clamp.mjs": clamp(" // the cap"), "test/mid.test.mjs": t("mid", "assert.equal(clamp(5), 5);") });
+    const r = await judge(z.dir);
+    expect(r.verdict.code).not.toBe("G3");
+    expect(r.gaps).toContain("1 changed source line changed only a comment or spacing, so no mutant went there");
+  });
 });
 
 describe("green zoo: what green remembers", () => {

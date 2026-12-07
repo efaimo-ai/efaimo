@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { explainMissing } from "../src/green/cause.js";
 import { kindOf, isHarness, resolveChange } from "../src/green/change.js";
 import { resolveCheck, splitScript, words } from "../src/green/check.js";
-import { blockAt, codeMask, diffLines, goZero, mutantsFor, mutateLine, onlyInert } from "../src/green/mutate.js";
+import { blockAt, codeMask, diffLines, goZero, mutantsFor, mutateLine, onlyInert, sameCode } from "../src/green/mutate.js";
 import { filesDigest, mutantKey } from "../src/green/store.js";
 import { getEnv, runProc, setEnv } from "../src/green/proc.js";
 import { ADAPTERS, splitArgs } from "../src/green/runners.js";
@@ -741,5 +741,19 @@ describe("green plumbing", () => {
 
   it("wraps on word boundaries", () => {
     expect(wrap("one two three four", 9)).toEqual(["one two", "three", "four"]);
+  });
+});
+
+describe("sameCode: a changed line whose code the base already had", () => {
+  it("drops a trailing comment edit and a re-indent, keeps an operator or a string that changed, one removed line for each", () => {
+    const base = "if (n > 10) return 0;\nconst s = \"a\";\nreturn n;\nreturn n;\n";
+    const head = "if (n > 10) return 0; // the cap\nconst s = \"b\";\n    return n;\nreturn n - 1;\nreturn n;\n";
+    expect([...sameCode(head, [1, 2, 3, 4, 5], base, [1, 2, 3, 4], "js")]).toEqual([1, 3, 5]);
+  });
+
+  it("reads each language's comments: # in Python, // in Go", () => {
+    expect([...sameCode("x = 1  # one\n", [1], "x = 1\n", [1], "py")]).toEqual([1]);
+    expect([...sameCode("x := 1 // one\n", [1], "x := 1\n", [1], "go")]).toEqual([1]);
+    expect([...sameCode("x = '#'\n", [1], "x = ''\n", [1], "py")]).toEqual([]);
   });
 });

@@ -7,7 +7,7 @@ import { VERSION } from "../version.js";
 import { resolveCheck, type Check, type RunnerStep } from "./check.js";
 import { explainMissing, type Cause } from "./cause.js";
 import { deafCause, deafHints, type Hints } from "./hints.js";
-import { diffLines, langOf, liveLines, mutantsFor, onlyInert } from "./mutate.js";
+import { diffLines, langOf, liveLines, mutantsFor, onlyInert, sameCode } from "./mutate.js";
 import { findMutmut, findStryker, loadReport, mutmutModule, mutmutName, mutmutProposed, mutmutReadable, onChangedLines, parseReport, runMutmut, runStryker, strykerRanges, type Proposed, type Reported } from "./engine.js";
 import { GreenError, runProc, type Proc } from "./proc.js";
 import { ADAPTERS, type Adapter, type FileResult, type RunReport } from "./runners.js";
@@ -685,7 +685,23 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     const srcFiles = change.files.filter((f) => f.kind === "source" && f.status !== "D");
     if (srcFiles.length && j.left() > 5000) {
       const read = (p: string) => j.read(p)?.toString("utf8") ?? null;
-      const added = changedLines(change, o.head, srcFiles, read).added;
+      const { added, removed } = changedLines(change, o.head, srcFiles, read);
+      // no mutant on a line whose code the base already had: a test that reaches it would credit a comment edit with load
+      let sameLines = 0;
+      for (const [p, ls] of [...added]) {
+        const was = removed.get(p);
+        const lang = langOf(p);
+        const base = was && lang ? gitBytes(change.root, ["show", `${change.base}:${p}`])?.toString("utf8") : null;
+        const head = base ? read(p) : null;
+        if (!base || head === null || !lang) continue;
+        const same = sameCode(head, ls, base, was!, lang);
+        if (!same.size) continue;
+        sameLines += same.size;
+        const rest = ls.filter((l) => !same.has(l));
+        if (rest.length) added.set(p, rest);
+        else added.delete(p);
+      }
+      const sameSkip: Record<string, number> = sameLines ? { same_code: sameLines } : {};
       const pool = new Map<string, { text: string; lines: number[] }>();
       for (const [p, lines] of added) {
         const b = j.read(p);
@@ -710,7 +726,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
           const ok = got.mutants.filter((p) => p.swap);
           ui?.step("mutate", plural(lineCount(ok), "changed line"));
           stepped = true;
-          placed = { engine: { ...given.report.framework, inferred: true }, eligible: lineCount(ok), skipped: {}, cands };
+          placed = { engine: { ...given.report.framework, inferred: true }, eligible: lineCount(ok), skipped: { ...sameSkip }, cands };
         }
       }
       // lines the changed tests can reach come first: modules they import, then their own package, then the rest
@@ -720,6 +736,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
         return (f: string) => (imported.has(f) ? 0 : testPkgs.has(pkgOf(sb.root, f)) ? 1 : 2);
       };
       const { live, skipped } = liveLines(pool);
+      Object.assign(skipped, sameSkip);
       const fellBack = (name: string, failed: string | null, none: number) => {
         if (failed === "timeout") j.gaps.push(`${name} did not finish inside the budget, so green's own mutator placed the mutants`);
         else if (failed) j.gaps.push(`${name} failed (${failed}), so green's own mutator placed the mutants`);
@@ -783,9 +800,10 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
         if (pick.length) {
           if (!stepped) ui?.step("mutate", plural(eligible, "changed line"));
           stepped = true;
-          placed = { engine: BUILT_IN, eligible, skipped, cands: pick.map((mu) => ({ row: { at: `${mu.file}:${mu.line}`, op: mu.op }, swap: mu })) };
+          placed = { engine: BUILT_IN, eligible, skipped: { ...skipped, ...sameSkip }, cands: pick.map((mu) => ({ row: { at: `${mu.file}:${mu.line}`, op: mu.op }, swap: mu })) };
         }
       }
+      if (!placed && sameLines) j.gaps.push(`${plural(sameLines, "changed source line")} changed only a comment or spacing, so no mutant went there`);
       if (placed) {
         const borrowed = placed.engine !== BUILT_IN;
         const target = ranTests.length ? ranTests : undefined;
