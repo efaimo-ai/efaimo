@@ -782,6 +782,17 @@ describe.skipIf(!hasGo)("green zoo: go test", () => {
     expect(test.gaps).toContain(gap(`calc/triple_${away}_test.go`));
   });
 
+  it("a t.Fatal that reports a file gone on the base did not load: no G3 from an assertion", TG, async () => {
+    const z = zoo(calc, { vitest: false });
+    z.commit({
+      "calc/table.json": '{"n": 2}\n',
+      "calc/table_test.go": 'package calc\n\nimport (\n\t"os"\n\t"testing"\n)\n\nfunc TestTable(t *testing.T) {\n\tif _, err := os.ReadFile("table.json"); err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n',
+    });
+    const r = await judge(z.dir);
+    expect([r.reverse?.cls, r.verdict.status, r.verdict.code]).toEqual(["load", "unproven", "G2"]);
+    expect(r.reverse?.first).toMatch(/^TestTable: table_test\.go:10: open table\.json: /);
+  });
+
   it("red is not judged", TG, async () => {
     const z = zoo(calc, { vitest: false });
     z.commit({ "calc/calc_test.go": goTest("calc", "TestDouble", '\tif Double(2) != 5 {\n\t\tt.Fatal("Double(2) != 5")\n\t}\n') });

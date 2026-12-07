@@ -119,11 +119,11 @@ const secs = (ms: number) => (ms / 1000).toFixed(1) + "s";
 
 // What an error looks like, by runner output. From the probe harness, where these classified 337 runs. Go's: a package
 // that does not compile ([build failed], which the go adapter puts first), and t.Error or t.Fatal, which go test writes
-// as `file.go:12: message`.
-const LOAD_STRICT = /SyntaxError|ERR_MODULE_NOT_FOUND|Cannot find module|Cannot find package|does not provide an export named|Failed to load url|Failed to resolve import|Transform failed|ENOENT|ModuleNotFoundError|ImportError|\[(build|setup) failed\]/;
+// as `file.go:12: message`, unless the message says a file is not there: a t.Fatal(err) that is a load, as ENOENT is.
+const LOAD_STRICT = /SyntaxError|ERR_MODULE_NOT_FOUND|Cannot find module|Cannot find package|does not provide an export named|Failed to load url|Failed to resolve import|Transform failed|ENOENT|no such file or directory|cannot find the (file|path) specified|ModuleNotFoundError|ImportError|\[(build|setup) failed\]/;
 const LOAD_SYMBOL = /is not a function|is not a constructor|ReferenceError|is not defined\b|NameError|AttributeError/;
 const MASKED = /Cannot find module|ERR_MODULE_NOT_FOUND|does not provide an export named|SyntaxError:/;
-const ASSERT = /AssertionError|ERR_ASSERTION|^E?\s*assert\b|expected .* to (be|equal|have|match|throw|contain|deeply)|Expected:|toBe|toEqual|^\s*[\w.-]+\.go:\d+: /i;
+const ASSERT = /AssertionError|ERR_ASSERTION|^E?\s*assert\b|expected .* to (be|equal|have|match|throw|contain|deeply)|Expected:|toBe|toEqual|^\s*[\w.-]+\.go:\d+: (?!.*(no such file or directory|cannot find the (file|path) specified))/i;
 
 function classify(rep: RunReport | null, p: { code: number | null; out: string; timedOut: boolean }): { cls: RevClass; first: string | null; strict: boolean } {
   if (p.timedOut) return { cls: "timeout", first: null, strict: false };
