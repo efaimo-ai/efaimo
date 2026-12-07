@@ -278,7 +278,7 @@ const TOOLS = {
   },
 };
 // titer README: "It runs on Linux and macOS." It needs titer.toml ("titer does not run without it",
-// docs/configuration.md), which `titer init` writes along with a dependency pin and skill files. Only the runner table
+// titer's configuration.md), which `titer init` writes along with a dependency pin and skill files. Only the runner table
 // goes in, in the form of the configuration reference, committed into the base like the other tools' settings.
 // Kinds are pytest, unittest, vitest and cargo, so node:test cases are n/a.
 TOOLS.titer = {
@@ -290,7 +290,7 @@ TOOLS.titer = {
     : '[[runner]]\nkind = "pytest"\ncommand = ["python", "-m", "pytest"]\n'),
   cmd: (c, dir, zoo) => ({ exe: process.execPath, argv: [T("titer/node_modules/@greerviau/titer/bin/titer.js"), "check", "--json",
     "--base", wt(c) ? "HEAD" : "HEAD~1"], env: { TITER_TMPDIR: path.join(zoo, "_tmp") } }),
-  // docs/how-it-works.md: a changed test whose verdict is `assertion` or `exception` is proof; the gate fails only on
+  // titer's how-it-works.md: a changed test whose verdict is `assertion` or `exception` is proof; the gate fails only on
   // an unproven change (touches supported source lines, no proven test, no mutant killed); exit 2 is "the check could
   // not run" (a changed test fails on head, the canary survives, a config or git error).
   map: (out) => {
