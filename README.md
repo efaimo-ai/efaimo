@@ -275,6 +275,14 @@ mutant's result, keyed on the function it sits in, the tests that ran and the
 lockfiles, so judging the same code again runs the mutants it saw caught first.
 A result read back that way is marked `cached` and counts toward no verdict.
 
+Since 0.7.1 each release's npm tarball carries a signed green verdict on the
+change since the release before it:
+
+```bash
+npm pack efaimo@0.7.1
+gh attestation verify efaimo-0.7.1.tgz -R efaimo-ai/efaimo --predicate-type https://efaimo.com/green/v0
+```
+
 In Claude Code, the `efaimo-green` plugin adds a `green` skill (`/efaimo-green:green`)
 and records the agent's own test runs, so a verdict can say whether the agent
 ever saw this tree pass:

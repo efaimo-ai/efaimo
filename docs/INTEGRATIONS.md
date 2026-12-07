@@ -83,7 +83,11 @@ can find the merge base with the default branch:
 A hollow green fails the step (exit 1); red or unjudged exits 2. Inside Actions
 the verdict also lands as check annotations on the changed lines and as a step
 summary. `green-predicate.json` is ready for `actions/attest` with
-`predicate-type: https://efaimo.com/green/v0`.
+`predicate-type: https://efaimo.com/green/v0`. This repository's own
+`.github/workflows/green-release.yml` does that for every release: it judges
+the change since the previous release tag and signs the predicate onto the
+tarball npm serves, since an `actions/attest` subject has to be a sha256 digest
+and a git commit has none.
 
 The same judge runs inside Claude Code as a plugin, which pins the CLI version
 it ships with: `/plugin marketplace add efaimo-ai/efaimo`, then
