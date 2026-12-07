@@ -524,8 +524,11 @@ const go: Adapter = {
     let stderr = "";
     const pkgs = new Map<string, { out: string; build: string; buildFailed: boolean; failed: boolean; status: Map<string, string>; outs: Map<string, string> }>();
     const pkg = (id: string) => {
-      // `example.com/m/b_test [example.com/m/b.test]`, a build event's name for the package's external tests
-      const k = id.replace(/ \[[^\]]*\]$/, "").replace(/_test$/, "");
+      // `example.com/m/b_test [example.com/m/b.test]`, a build event's name for the package's external tests; without
+      // that tag a name ending in _test is a package of its own (a folder named e2e_test)
+      const tag = / \[(.+)\]$/.exec(id);
+      const name = tag ? id.slice(0, tag.index) : id;
+      const k = tag && name === `${tag[1]!.replace(/\.test$/, "")}_test` ? name.slice(0, -"_test".length) : name;
       let p = pkgs.get(k);
       if (!p) pkgs.set(k, (p = { out: "", build: "", buildFailed: false, failed: false, status: new Map(), outs: new Map() }));
       return p;

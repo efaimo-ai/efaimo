@@ -242,13 +242,15 @@ describe("green check resolution", () => {
       "a/suite_test.go": "package a\n\nfunc (s *S) TestM() {}\n",
       "b/b_test.go": "package b\n\nfunc TestB(t *testing.T) {}\n",
       "c/c_test.go": "package c\n\nfunc TestC(t *testing.T) {}\n",
+      // a folder whose name ends in _test holds a package of its own, not another package's external tests
+      "e2e_test/e2e_test.go": "package e2e_test\n\nfunc TestE2E(t *testing.T) {}\n",
     });
     const ev = (o: object) => JSON.stringify(o);
     const report = path.join(d, "report.jsonl");
     fs.writeFileSync(report, [
       ev({ efaimo: { cwd: d } }),
-      ev({ ImportPath: "example.com/m/b [example.com/m/b.test]", Action: "build-output", Output: "b/b_test.go:3:28: undefined: Missing\n" }),
-      ev({ ImportPath: "example.com/m/b [example.com/m/b.test]", Action: "build-fail" }),
+      ev({ ImportPath: "example.com/m/b_test [example.com/m/b.test]", Action: "build-output", Output: "b/b_test.go:3:28: undefined: Missing\n" }),
+      ev({ ImportPath: "example.com/m/b_test [example.com/m/b.test]", Action: "build-fail" }),
       ev({ Action: "fail", Package: "example.com/m/b", FailedBuild: "example.com/m/b [example.com/m/b.test]" }),
       ev({ Action: "output", Package: "example.com/m/a", Test: "TestAdd", Output: "=== RUN   TestAdd\n" }),
       ev({ Action: "output", Package: "example.com/m/a", Test: "TestAdd/two", Output: "    a_test.go:7: got 5, want 6\n" }),
@@ -260,6 +262,7 @@ describe("green check resolution", () => {
       ev({ Action: "fail", Package: "example.com/m/a" }),
       ev({ Action: "output", Package: "example.com/m/c", Output: "exit status 3\n" }),
       ev({ Action: "fail", Package: "example.com/m/c" }),
+      ev({ Action: "pass", Package: "example.com/m/e2e_test", Test: "TestE2E" }),
       ev({ efaimo: { stderr: "" } }),
     ].join("\n"));
     const r = ADAPTERS.go.read(report, d)!;
@@ -268,7 +271,8 @@ describe("green check resolution", () => {
     expect(f("a/a_test.go").failures).toEqual([{ name: "TestAdd", msg: "a_test.go:7: got 5, want 6" }]);
     expect(f("b/b_test.go").loadError).toBe("b/b_test.go:3:28: undefined: Missing\n[build failed]");
     expect(f("c/c_test.go").loadError).toBe("the package failed outside any test\nexit status 3");
-    expect([r.passed, r.failed]).toEqual([3, 3]);
+    expect(f("e2e_test/e2e_test.go")?.passed).toBe(1);
+    expect([r.passed, r.failed]).toEqual([4, 3]);
     // the canary takes the package clause of the test it is planted beside, and a root-level one has no folder
     expect(ADAPTERS.go.canary("a/suite_test.go", "ab12", d)).toMatchObject({ file: "a/efaimo_canary_ab12_test.go", body: expect.stringContaining("package a\n") });
     expect(ADAPTERS.go.canary("x_test.go", "ab12", d).file).toBe("efaimo_canary_ab12_test.go");
