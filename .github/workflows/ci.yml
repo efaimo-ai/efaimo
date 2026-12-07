@@ -89,8 +89,8 @@ jobs:
           done
           exit 1
 
-  # The green zoo's jest, StrykerJS and pytest cases skip where their runner is
-  # missing, and build-test installs none of them (it installs only go). This job installs all three,
+  # The green zoo's jest, StrykerJS, pytest and mutmut cases skip where their runner is
+  # missing, and build-test installs none of them (it installs only go). This job installs all four,
   # so they are judged on Linux on every push. Online: jest and StrykerJS come
   # from the npm registry. scripts/preflight.mjs runs build-test only and says so.
   green-runners:
@@ -112,14 +112,17 @@ jobs:
         with:
           go-version: "1.27"
           cache: false
+      # mutmut is not a dependency of this repository; the zoo links this virtualenv in as the judged repository's .venv
+      - run: python -m venv "$RUNNER_TEMP/mutmut" && "$RUNNER_TEMP/mutmut/bin/pip" install pytest==9.1.0 mutmut==3.10.0
       # jest is not a dependency of this repository; the zoo reads it from GREEN_ZOO_JEST
       - run: npm install --prefix "$RUNNER_TEMP/jest" --no-audit --no-fund jest@30.5.2
       - run: pnpm install --frozen-lockfile
-      - name: green zoo with jest, StrykerJS, pytest and go
+      - name: green zoo with jest, StrykerJS, pytest, mutmut and go
         env:
           GREEN_ZOO_JEST: ${{ runner.temp }}/jest/node_modules/jest
+          GREEN_ZOO_MUTMUT: ${{ runner.temp }}/mutmut
           EFAIMO_GREEN_STRYKER: "1"
-        # The suites skip a runner they cannot find. This job installs all three, so a skip here means an
+        # The suites skip a runner they cannot find. This job installs all five, so a skip here means an
         # install went wrong, and the job would otherwise stay green without judging what it is for.
         run: |
           pnpm exec vitest run test/green.test.ts test/green.zoo.test.ts test/green.levels.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/runners.json"

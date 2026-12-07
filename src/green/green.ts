@@ -2,13 +2,13 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { git, gitBytes, isHarness, overlayBlobs, resolveChange, short, treeKey, type Change, type ChangedFile } from "./change.js";
-import { appendVerdict, cacheable, cacheKey, readCache, witnessFor, writeCache, type Witness } from "./store.js";
+import { appendVerdict, cacheable, cacheKey, filesDigest, LOCKFILES, mutantKey, readCache, readMutantMemo, witnessFor, writeCache, writeMutantMemo, type MutantMemo, type Witness } from "./store.js";
 import { VERSION } from "../version.js";
 import { resolveCheck, type Check, type RunnerStep } from "./check.js";
 import { explainMissing, type Cause } from "./cause.js";
 import { deafCause, deafHints, type Hints } from "./hints.js";
 import { diffLines, langOf, liveLines, mutantsFor, onlyInert } from "./mutate.js";
-import { findStryker, loadReport, onChangedLines, parseReport, runStryker, strykerRanges, type Proposed, type Reported } from "./engine.js";
+import { findMutmut, findStryker, loadReport, mutmutModule, mutmutName, mutmutProposed, mutmutReadable, onChangedLines, parseReport, runMutmut, runStryker, strykerRanges, type Proposed, type Reported } from "./engine.js";
 import { GreenError, runProc, type Proc } from "./proc.js";
 import { ADAPTERS, type Adapter, type FileResult, type RunReport } from "./runners.js";
 import { makeSandbox, type Sandbox } from "./sandbox.js";
@@ -70,9 +70,13 @@ export interface GreenReport {
   hints: Hints | null;
   reverse: { files: number; cls: RevClass; stable: boolean; first: string | null; ms: number } | null;
   mutate: {
-    /** what placed the mutants: green's own mutator, StrykerJS run here, or a report made elsewhere (inferred: green did not run them) */
+    /** what placed the mutants: green's own mutator, StrykerJS or mutmut run here, or a report made elsewhere (inferred: green did not run them) */
     engine: { name: string; version: string | null; inferred: boolean };
     eligible: number;
+    /** mutants placed on the changed lines, green's fill-in included */
+    generated: number;
+    /** of those, how many green's per-mutant cache had a result for (store.ts mutantKey) */
+    cacheHits: number;
     /** each mutant on a changed line. `reported`: the engine's result. `result`: green's own run of it alone with the check, the only one that counts. */
     ran: MutantRow[];
     skipped: Record<string, number>;
@@ -101,7 +105,12 @@ export interface MutantRow {
   filled?: true;
   result?: string;
   by?: string;
+  /** `result` is green's own from an earlier judgment, read from its per-mutant cache; this judgment did not run it, so it counts toward no verdict */
+  cached?: true;
 }
+
+/** The mutant rows whose result green got by running them in this judgment. */
+const fresh = (r: GreenReport) => r.mutate?.ran.filter((m) => !m.cached) ?? [];
 
 const BUILT_IN = { name: "built-in", version: null, inferred: false };
 
@@ -373,11 +382,11 @@ function reasonFor(v: Verdict, r: GreenReport): string {
       return `no test was seen running the changed lines ${spans(w.tripped).slice(0, 3).join(", ")}: none of the ${w.tripped.length} tripwires green put on them went off in a full run of ${label}, and ${label} still passed with each of those lines throwing`;
     }
     case "H4":
-      return `the change's tests also pass on the base, and all ${r.mutate!.ran.filter((m) => m.result === "survived").length} mutants on its changed lines survived`;
+      return `the change's tests also pass on the base, and all ${fresh(r).filter((m) => m.result === "survived").length} mutants on its changed lines survived`;
     case "G3":
       if (v.rule?.startsWith("g3-rev")) return `the change's tests fail on the base, on an assertion, twice, and pass on the change`;
       {
-        const k = r.mutate!.ran.find((m) => m.result === "killed")!;
+        const k = fresh(r).find((m) => m.result === "killed")!;
         const e = r.mutate!.engine;
         return `${label} caught a mutant on a changed line (${k.at}, ${k.op}${e.name === "built-in" || k.filled ? "" : e.inferred ? `, from the ${e.name} report` : `, placed by ${e.name}`})`;
       }
@@ -391,8 +400,8 @@ function reasonFor(v: Verdict, r: GreenReport): string {
     ? "no planted failure was collected, so it is unknown whether it can fail"
     : r.reverse?.cls === "load"
       ? "the change's tests do not load on the base, and no mutant on its changed lines was caught"
-      : r.mutate && r.mutate.ran.some((m) => m.result !== undefined)
-        ? `${plural(r.mutate.ran.filter((m) => m.result === "survived").length, "mutant")} on changed lines survived, none was caught`
+      : fresh(r).some((m) => m.result !== undefined)
+        ? `${plural(fresh(r).filter((m) => m.result === "survived").length, "mutant")} on changed lines survived, none was caught`
         : r.mutate && r.mutate.ran.length
           ? `none of the ${plural(r.mutate.ran.length, "mutant")} ${r.mutate.engine.inferred ? `the ${r.mutate.engine.name} report proposed` : `${r.mutate.engine.name} placed`} ran alone here, and only those count`
         : "nothing has made it fail on purpose yet";
@@ -504,7 +513,11 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     }
     report.replay = replayId(change, check, version);
     const stryker = findStryker(sb.root, check.runnerDir);
-    const mutation = [stryker?.version ?? null, given && createHash("sha256").update(given.raw).digest("hex")];
+    // mutmut is looked for in the interpreter the check runs pytest with, and runs with that interpreter's user site
+    const pyInv = step && adapter?.id === "pytest" ? adapter.invoke(step, path.join(sb.root, check.runnerDir), sb.scratch, change.root) : null;
+    const pyEnv = pyInv && sb.envAt(check.runnerDir, pyInv.env.PYTHONUSERBASE ? { PYTHONUSERBASE: pyInv.env.PYTHONUSERBASE } : {});
+    const mutmut = pyInv && pyEnv ? findMutmut(sb.root, check.runnerDir, pyInv.cmd, pyEnv, sb.scratch) : null;
+    const mutation = [stryker?.version ?? null, given && createHash("sha256").update(given.raw).digest("hex"), mutmut?.version ?? null];
     report.cache = { key: cacheKey(report.replay, { engine: VERSION, budgetMs: o.budgetMs, mutants: o.mutants, network: o.network, mutation }), hit: false, at: null, ms: null };
     const hit = o.cache === false ? null : readCache(change.root, report.cache.key);
     if (hit) {
@@ -707,6 +720,11 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
         return (f: string) => (imported.has(f) ? 0 : testPkgs.has(pkgOf(sb.root, f)) ? 1 : 2);
       };
       const { live, skipped } = liveLines(pool);
+      const fellBack = (name: string, failed: string | null, none: number) => {
+        if (failed === "timeout") j.gaps.push(`${name} did not finish inside the budget, so green's own mutator placed the mutants`);
+        else if (failed) j.gaps.push(`${name} failed (${failed}), so green's own mutator placed the mutants`);
+        else if (!placed) j.gaps.push(`${name} placed ${none ? `${plural(none, "mutant")} on the changed lines, none of which can be run alone here` : "no mutant on the changed lines"}, so green's own mutator placed the mutants`);
+      };
       // StrykerJS takes the JavaScript and TypeScript lines; Python and Go lines in the same change get green's own mutants only when StrykerJS's decide nothing (below)
       const js = live.filter((l) => l.lang === "js");
       if (!placed && js.length) {
@@ -731,9 +749,33 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
               failed = e instanceof Error ? e.message : String(e);
             }
           }
-          if (failed === "timeout") j.gaps.push("StrykerJS did not finish inside the budget, so green's own mutator placed the mutants");
-          else if (failed) j.gaps.push(`StrykerJS failed (${failed}), so green's own mutator placed the mutants`);
-          else if (!placed) j.gaps.push(`StrykerJS placed ${none ? `${plural(none, "mutant")} on the changed lines, none of which can be run alone here` : "no mutant on the changed lines"}, so green's own mutator placed the mutants`);
+          fellBack("StrykerJS", failed, none);
+        }
+      }
+      // mutmut takes the Python lines the same way when the check runs pytest and nothing before it placed mutants,
+      // on the functions that hold a changed line (mutant names `<module>.<function>__mutmut_*`)
+      const py = live.filter((l) => l.lang === "py");
+      if (!placed && py.length && pyEnv) {
+        const rel = (f: string) => path.posix.relative(mutmut?.dir ?? "", f);
+        const mine = py.filter((l) => !rel(l.file).startsWith(".."));
+        const named = mine.map((l) => [l.file, mutmutName(pool.get(l.file)!.text, l.line)] as const).filter(([, n]) => n);
+        const patterns = [...new Set(named.map(([f, n]) => `${mutmutModule(rel(f))}.${n}__mutmut_*`))];
+        if (!mutmut) j.gaps.push("mutmut is not installed here, so green's own mutator placed the mutants");
+        else if (!mutmutReadable(mutmut.version)) j.gaps.push(`mutmut ${mutmut.version} is installed, and green reads mutmut 3.9 or later, the first to record where each mutant is, so green's own mutator placed the mutants`);
+        else if (!patterns.length) j.gaps.push("no changed Python line is in a function or method, the code mutmut mutates, so green's own mutator placed the mutants");
+        else {
+          ui?.step("mutate", plural(py.length, "changed line"));
+          stepped = true;
+          const reserve = Math.min(j.left() / 2, 5 * run.ms + 3000);
+          const r = await runMutmut(mutmut, { root: sb.root, patterns, files: [...new Set(mine.map((l) => l.file))], env: pyEnv, timeoutMs: Math.max(1000, j.left() - reserve) });
+          let none = 0;
+          if ("files" in r) {
+            const got = [...r.files].flatMap(([f, m]) => mutmutProposed(f, pool.get(f)!.text, m, added.get(f) ?? []));
+            const cands = from(got);
+            if (toConfirm(cands).length) placed = { engine: { name: "mutmut", version: mutmut.version, inferred: false }, eligible: py.length, skipped, cands };
+            else none = got.length;
+          }
+          fellBack("mutmut", "failed" in r ? r.failed : null, none);
         }
       }
       if (!placed) {
@@ -745,12 +787,34 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
         }
       }
       if (placed) {
-        // the built-in picks are already capped and ordered; an engine's go kills first, then what would count toward hollow
         const borrowed = placed.engine !== BUILT_IN;
-        const queue = borrowed ? toConfirm(placed.cands).slice(0, o.mutants) : placed.cands;
+        const target = ranTests.length ? ranTests : undefined;
+        // green's own results for these mutants from earlier judgments (store.ts mutantKey) only order the runs, a
+        // kill first and a survivor last: the key leaves out the code the mutant's function calls, so a result read
+        // back decides nothing (V3 3-2: inferred, never G3; nor H4, which would accuse on it)
+        const memo = o.cache === false ? new Map<string, MutantMemo>() : readMutantMemo(change.root);
+        const ctx = {
+          tests: filesDigest(target ?? [...rep.files.keys()], (p) => j.read(p)),
+          locks: filesDigest([...new Set(["", check.runnerDir])].flatMap((d) => LOCKFILES.map((f) => path.posix.join(d, f))), (p) => j.read(p)),
+          check: check.label,
+          runner: step.runner,
+          version,
+        };
+        const keys = new Map<Cand, string>();
+        const keyOf = (c: Cand) => {
+          const s = c.swap!;
+          if (!keys.has(c)) keys.set(c, mutantKey({ file: s.file, text: pool.get(s.file)?.text ?? read(s.file) ?? "", a: s.a, b: s.b, swap: s.text }, ctx));
+          return keys.get(c)!;
+        };
+        const rank = (c: Cand) => {
+          const was = memo.get(keyOf(c))?.result;
+          return was === "killed" ? 0 : was === undefined ? 1 : was === "survived" ? 3 : 2;
+        };
+        const first = (cs: Cand[]) => cs.map((c, i) => ({ c, i })).sort((x, y) => rank(x.c) - rank(y.c) || x.i - y.i).map((x) => x.c);
+        // the built-in picks are already capped; an engine's go kills first, then what would count toward hollow
+        const queue = first(borrowed ? toConfirm(placed.cands) : placed.cands).slice(0, borrowed ? o.mutants : undefined);
         // an engine's timeout is often an endless loop: cap each of its runs so one cannot take the whole budget
         const limit = borrowed ? Math.max(30_000, 5 * run.ms) : Infinity;
-        const target = ranTests.length ? ranTests : undefined;
         let runs = 0;
         const runAlone = async (cands: Cand[], cap: number) => {
           for (const c of cands) {
@@ -782,10 +846,12 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
         const got = (k: string) => placed.cands.filter((c) => c.row.result === k).length;
         if (borrowed && !got("killed") && got("survived") < 3 && runs < o.mutants && j.left() >= 3000) {
           const tried = new Set(placed.cands.filter((c) => c.row.result !== undefined).map((c) => c.row.at));
-          filled = mutantsFor(pool, o.mutants, ranker())
-            .pick.filter((mu) => !tried.has(`${mu.file}:${mu.line}`))
-            .slice(0, o.mutants - runs)
-            .map((mu) => ({ row: { at: `${mu.file}:${mu.line}`, op: mu.op, filled: true as const }, swap: mu }));
+          filled = first(
+            mutantsFor(pool, o.mutants, ranker())
+              .pick.filter((mu) => !tried.has(`${mu.file}:${mu.line}`))
+              .slice(0, o.mutants - runs)
+              .map((mu) => ({ row: { at: `${mu.file}:${mu.line}`, op: mu.op, filled: true as const }, swap: mu })),
+          );
           placed.cands.push(...filled);
           await runAlone(filled, Infinity);
         }
@@ -793,15 +859,24 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
         const clean = runs ? await j.exec(target) : null;
         const sane = !!clean && classify(clean.rep, clean).cls === "pass";
         if (clean && !sane) j.gaps.push("the clean tree failed after the mutants ran, so the mutation result is not used");
-        // an engine's rows stay whether or not green ran them; a built-in pick that never ran says nothing
+        // what green ran here goes into the cache before any row takes a result from it
+        if (sane) writeMutantMemo(change.root, placed.cands.filter((c) => c.row.result !== undefined).map((c) => [keyOf(c), { result: c.row.result!, by: c.row.by }]));
+        let cacheHits = 0;
+        for (const c of placed.cands) {
+          const m = memo.get(keyOf(c));
+          if (!m) continue;
+          cacheHits++;
+          if (c.row.result === undefined) Object.assign(c.row, { result: m.result, ...(m.by ? { by: m.by } : {}), cached: true as const });
+        }
+        // an engine's rows stay whether or not green ran them; a built-in pick that never ran says nothing unless the cache does
         const ran = placed.cands.filter((c) => (borrowed && !c.row.filled) || c.row.result !== undefined).map((c) => c.row);
-        report.mutate = { engine: placed.engine, eligible: placed.eligible, ran, skipped: placed.skipped, sane, ms: Math.round(performance.now() - t) };
+        report.mutate = { engine: placed.engine, eligible: placed.eligible, generated: placed.cands.length, cacheHits, ran, skipped: placed.skipped, sane, ms: Math.round(performance.now() - t) };
         evidence.mutants = mutantEvidence(ran, sane);
         const { killed } = evidence.mutants;
         const said = (["killed", "survived", "unreached", "other"] as const).map((k) => [k, ran.filter((m) => m.reported === k).length] as const).filter(([, n]) => n);
         const own = ran.filter((m) => m.filled).length;
         const engine = borrowed ? ` · ${placed.engine.name}${placed.engine.inferred ? " report" : ""} ${said.map(([k, n]) => `${n} ${k}`).join(", ") || "placed none"}${own ? `, then ${own} of green's own` : ""}` : "";
-        ui?.result(`${killed ? `${killed} caught` : "none caught"} of ${runs}${engine} · ${secs(report.mutate.ms)}`, killed && sane ? undefined : "dim");
+        ui?.result(`${killed ? `${killed} caught` : "none caught"} of ${runs}${engine}${cacheHits ? ` · ${cacheHits} in the cache` : ""} · ${secs(report.mutate.ms)}`, killed && sane ? undefined : "dim");
       } else if (stepped) ui?.result(`no mutant placed · ${secs(performance.now() - t)}`, "dim");
 
       // ---- reach: green's own proof that no test reaches the changed lines (H3). A line counts as unreached only when its

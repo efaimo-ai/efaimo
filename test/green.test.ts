@@ -7,17 +7,20 @@ import { fileURLToPath } from "node:url";
 import { explainMissing } from "../src/green/cause.js";
 import { kindOf, isHarness, resolveChange } from "../src/green/change.js";
 import { resolveCheck, splitScript, words } from "../src/green/check.js";
-import { codeMask, diffLines, goZero, mutantsFor, mutateLine, onlyInert } from "../src/green/mutate.js";
+import { blockAt, codeMask, diffLines, goZero, mutantsFor, mutateLine, onlyInert } from "../src/green/mutate.js";
+import { filesDigest, mutantKey } from "../src/green/store.js";
 import { getEnv, runProc, setEnv } from "../src/green/proc.js";
 import { ADAPTERS, splitArgs } from "../src/green/runners.js";
 import { makeSandbox, onSignal } from "../src/green/sandbox.js";
 import { decide, exitCode, mutantEvidence, type Evidence } from "../src/green/verdict.js";
 import { PrettyUi, wrap } from "../src/green/render.js";
 import { spans, toConfirm, type GreenReport } from "../src/green/green.js";
-import { findStryker, loadReport, mapStatus, onChangedLines, parseReport, strykerRanges, type Reported } from "../src/green/engine.js";
+import { findStryker, loadReport, mapMutmut, mapStatus, mutmutModule, mutmutName, mutmutProposed, mutmutReadable, onChangedLines, parseReport, strykerRanges, type Reported } from "../src/green/engine.js";
 import { plant, readMarks, throwAt, trip, trippable, tripwireSpots } from "../src/green/tripwire.js";
 
 const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "mutation-report", "stryker.json");
+// what mutmut 3.10.0 wrote for pkg/clamp.py (the source, its mutated copy, .meta and .spans), from a real run
+const MUTMUT = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "mutmut");
 
 const ok = { exit: 0, passed: 5, failed: 0, timedOut: false, failedStep: null };
 const canary = { planted: 1, failed: 1, passed: 0, uncollected: 0, broken: 0, exit: 1, asWrittenExit: null };
@@ -463,6 +466,79 @@ describe("green mutation engines", () => {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("maps mutmut's exit codes, and reads only mutmut 3.9 or later", () => {
+    expect([1, 3, 36, -24, 0, 5, 33, null, 34, 37, 35, -11].map(mapMutmut)).toEqual(["killed", "killed", "killed", "killed", "survived", "unreached", "unreached", "skipped", "skipped", "other", "other", "other"]);
+    expect(["2.5.1", "3.8.1", "3.9.0", "3.10.0", "4.0"].map(mutmutReadable)).toEqual([false, false, true, true, true]);
+  });
+
+  it("reads mutmut's mutants as swaps on the source, through a method, a multi-line node and an emoji before the span", () => {
+    const fx = (f: string) => fs.readFileSync(path.join(MUTMUT, f), "utf8");
+    const src = fx("clamp.py.txt");
+    const got = { meta: JSON.parse(fx("clamp.py.meta")), spans: JSON.parse(fx("clamp.py.spans")), mutated: fx("mutants-clamp.py.txt") };
+    const every = Array.from({ length: 20 }, (_, i) => i + 1);
+    const ps = mutmutProposed("pkg/clamp.py", src, got, every);
+    expect(ps.map((p) => [p.line, p.op, p.reported, p.covered])).toEqual([
+      [2, "> 10 -> >= 10", "killed", false],
+      [2, "10 -> 11", "survived", true],
+      [3, "0 -> 1", "survived", true],
+      [8, '"\u{1F642}" + name -> "\u{1F642}" - name', "unreached", false],
+      [8, '"\u{1F642}" -> "XX\u{1F642}XX"', "unreached", false],
+      [16, "n * 2 -> n / 2", "killed", false],
+      [16, "2 -> 3", "killed", false],
+      [19, "== b -> != b", "unreached", false],
+    ]);
+    // each swap gives the code mutmut's copy of that function has
+    const apply = (t: string, p: (typeof ps)[number]) => t.slice(0, p.swap!.a) + p.swap!.text + t.slice(p.swap!.b);
+    expect(apply(src, ps[0]!).split("\n")[1]).toBe("    if n >= 10:");
+    expect(apply(src, ps[3]!).split("\n")[7]).toBe('    return "\u{1F642}" - name');
+    expect(apply(src, ps[4]!).split("\n")[7]).toBe('    return "XX\u{1F642}XX" + name');
+    expect(apply(src, ps[5]!).split("\n")[15]).toBe("        return n / 2");
+    expect(apply(src, ps[7]!).split("\n").slice(18)).toEqual(["        return (a != b)", ""]);
+    // only mutants that start on a changed line; a CRLF checkout and a CRLF copy give the same code
+    const crlf = src.replace(/\n/g, "\r\n");
+    const onCrlf = mutmutProposed("pkg/clamp.py", crlf, { ...got, mutated: got.mutated.replace(/\n/g, "\r\n") }, [19]);
+    expect(onCrlf.map((p) => p.line)).toEqual([19]);
+    expect(apply(crlf, onCrlf[0]!).split("\r\n")[18]).toBe("        return (a != b)");
+    // a span that does not hold the whole difference gives no swap; no line index gives nothing
+    const meta = structuredClone(got.meta);
+    meta.source_span_by_key["pkg.clamp.x_clamp__mutmut_1"] = [2, 4, 2, 6];
+    expect(mutmutProposed("pkg/clamp.py", src, { ...got, meta }, [2])[0]!.swap).toBeNull();
+    expect(mutmutProposed("pkg/clamp.py", src, { ...got, spans: {} }, every)).toEqual([]);
+  });
+
+  it("names the function mutmut mutates for a Python line, and its module", () => {
+    const src = fs.readFileSync(path.join(MUTMUT, "clamp.py.txt"), "utf8");
+    expect([1, 2, 3, 8, 11, 14, 16, 19, 20].map((l) => mutmutName(src, l))).toEqual(["x_clamp", "x_clamp", "x_clamp", "x_greet", null, null, "xǁBoxǁsize", "xǁBoxǁsame", "xǁBoxǁsame"]);
+    // a nested function is its outer function's, and a docstring written flush left does not end the function
+    expect(mutmutName('def outer(n):\n    """doc\nflush left\n    """\n    def inner():\n        return n + 1\n    return inner()\n', 6)).toBe("x_outer");
+    expect(["pkg/clamp.py", "src/pkg/__init__.py", "__init__.py"].map(mutmutModule)).toEqual(["pkg.clamp", "pkg", "__init__"]);
+  });
+
+  it("keys a mutant on its function: the same when code around it moves or changes, another when the function, the mutant or the run's inputs change", () => {
+    const ctx = { tests: "t", locks: "l", check: "npm test", runner: "vitest", version: "4.1.12" };
+    const src = 'import x from "y";\n\nexport function f(n) {\n  if (n > 1) {\n    return n;\n  }\n  return 0;\n}\n\nexport function g() {\n  return 2;\n}\n';
+    const key = (t: string, swap = "n >= 1", c = ctx) => {
+      const a = t.indexOf("n > 1");
+      return mutantKey({ file: "src/a.js", text: t, a, b: a + 5, swap }, c);
+    };
+    const k = key(src);
+    expect(src.slice(blockAt(src, src.indexOf("n > 1"), "js").a, blockAt(src, src.indexOf("n > 1"), "js").b)).toBe(src.slice(src.indexOf("export function f"), src.indexOf("\n\nexport function g")));
+    expect([key(src.replace("return 2;", "return 3;")), key("// moved\n\n" + src)]).toEqual([k, k]);
+    expect(new Set([k, key(src.replace("return 0;", "return 9;")), key(src, "n < 1"), ...[{ tests: "t2" }, { locks: "l2" }, { check: "npm run t" }, { runner: "jest" }, { version: "4.1.13" }].map((c) => key(src, "n >= 1", { ...ctx, ...c }))]).size).toBe(8);
+    // a Python method is its own block, and a module-level line is its own
+    const py = fs.readFileSync(path.join(MUTMUT, "clamp.py.txt"), "utf8");
+    const block = (needle: string) => {
+      const b = blockAt(py, py.indexOf(needle), "py");
+      return py.slice(b.a, b.b);
+    };
+    expect([block("n * 2"), block("LIMIT")]).toEqual(["    def size(self, n):\n        return n * 2", "LIMIT = 3"]);
+    expect(filesDigest(["a", "b"], (p) => (p === "a" ? Buffer.from("1") : null))).not.toBe(filesDigest(["a", "b"], () => Buffer.from("1")));
+  });
+
+  it("counts a mutant result read back from the cache toward no verdict", () => {
+    expect(mutantEvidence([{ result: "killed", cached: true }, { result: "survived" }, { result: "survived", cached: true }], true)).toMatchObject({ killed: 0, survived: 1, other: 0 });
   });
 });
 

@@ -56,9 +56,13 @@ export interface Evidence {
   reach?: { tripped: number; marked: number; pass: boolean; control?: boolean; confirmed?: boolean } | null;
 }
 
-/** The mutant evidence from report rows. Only `result` (green's own run) counts toward a verdict; an engine's word (`reported`, `covered`) only holds back H3. */
-export function mutantEvidence(rows: Array<{ result?: string; reported?: string; covered?: boolean }>, sane: boolean): NonNullable<Evidence["mutants"]> {
-  const run = rows.filter((m) => m.result !== undefined);
+/**
+ * The mutant evidence from report rows. Only `result` from green's own run in this judgment counts toward a verdict:
+ * a result read back from the per-mutant cache (`cached`) counts toward nothing, and an engine's word (`reported`,
+ * `covered`) only holds back H3.
+ */
+export function mutantEvidence(rows: Array<{ result?: string; reported?: string; covered?: boolean; cached?: boolean }>, sane: boolean): NonNullable<Evidence["mutants"]> {
+  const run = rows.filter((m) => m.result !== undefined && !m.cached);
   const n = (r: string) => run.filter((m) => m.result === r).length;
   return {
     killed: n("killed"),

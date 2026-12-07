@@ -37,7 +37,7 @@ beforeEach(({ onTestFailed }) => {
 
 type Files = Record<string, string | null>;
 
-function zoo(base: Files, opts: { vitest?: boolean; install?: string[]; jest?: string } = {}) {
+function zoo(base: Files, opts: { vitest?: boolean; install?: string[]; jest?: string; venv?: string } = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "green-zoo-")));
   made.push(dir);
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=zoo", "-c", "user.email=zoo@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], { cwd: dir, encoding: "utf8" });
@@ -63,6 +63,8 @@ function zoo(base: Files, opts: { vitest?: boolean; install?: string[]; jest?: s
     fs.mkdirSync(path.join(dir, "node_modules"), { recursive: true });
     fs.symlinkSync(opts.jest, path.join(dir, "node_modules", "jest"), "junction");
   }
+  // the judged repository's own virtualenv, where green looks for pytest and mutmut (base must ignore .venv)
+  if (opts.venv) fs.symlinkSync(opts.venv, path.join(dir, ".venv"), "junction");
   git("add", "-A");
   git("commit", "-qm", "base");
   return {
@@ -481,6 +483,64 @@ describe("green zoo: what green remembers", () => {
 
     const fresh = await judge(z.dir, { cache: false });
     expect([fresh.cache?.hit, fresh.replay, fresh.verdict.rule]).toEqual([false, first.replay, "g3-rev-assert@1"]);
+  });
+
+  it("judging the same tree again runs first the mutant green saw caught, shows the rest from its per-mutant cache, and reaches the same verdict", T, async () => {
+    const z = zoo({ "package.json": PKG("node --test"), "test/keep.test.mjs": `import test from "node:test";\ntest("keep", () => {});\n` }, { vitest: false });
+    z.commit({
+      "src/lab.mjs": "export function lab(n) {\n  const big = n > 5;\n  const three = n === 3;\n  return n * 2;\n}\n",
+      "test/lab.test.mjs": `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { lab } from "../src/lab.mjs";\ntest("lab", () => assert.equal(lab(2), 4));\n`,
+    });
+    const rows = (r: GreenReport) => r.mutate?.ran.map((m) => [m.at, m.result, m.cached ?? false]);
+    const first = await judge(z.dir);
+    expect([first.reverse?.cls, first.verdict.rule, first.mutate?.cacheHits]).toEqual(["load", "g3-mutant-killed@1", 0]);
+    expect(rows(first)).toEqual([["src/lab.mjs:2", "survived", false], ["src/lab.mjs:3", "survived", false], ["src/lab.mjs:4", "killed", false]]);
+    // another budget is another report key, so the tree is judged rather than read back whole
+    const again = await judge(z.dir, { budgetMs: 119_000 });
+    expect([again.cache?.hit, again.verdict.rule, again.verdict.reason, again.mutate?.cacheHits]).toEqual([false, first.verdict.rule, first.verdict.reason, 3]);
+    expect(rows(again)).toEqual([["src/lab.mjs:2", "survived", true], ["src/lab.mjs:3", "survived", true], ["src/lab.mjs:4", "killed", false]]);
+    expect(predicate(again).probes.mutants).toMatchObject({ placed: 3, ran: 1, killed: 1, survived: 0, cached: 2 });
+    // --no-cache reads neither cache
+    const fresh = await judge(z.dir, { cache: false });
+    expect([fresh.mutate?.cacheHits, rows(fresh)]).toEqual([0, rows(first)]);
+    console.log(`per-mutant cache, node --test: mutate ${first.mutate!.ms}ms then ${again.mutate!.ms}ms (${fresh.mutate!.ms}ms with --no-cache); verdict ${first.ms}ms then ${again.ms}ms`);
+  });
+});
+
+// mutmut is not a dependency here, and green never installs it: GREEN_ZOO_MUTMUT names a virtualenv with mutmut 3.9 or
+// later and pytest, which the case links in as the judged repository's .venv
+const MUTMUT_VENV = (() => {
+  const v = process.env.GREEN_ZOO_MUTMUT;
+  const py = v && (process.platform === "win32" ? path.join(v, "Scripts", "python.exe") : path.join(v, "bin", "python"));
+  return py && spawnSync(py, ["-c", "import mutmut, pytest"], { windowsHide: true }).status === 0 ? fs.realpathSync(v!) : null;
+})();
+
+describe.skipIf(!MUTMUT_VENV)("green zoo: mutmut (skipped unless GREEN_ZOO_MUTMUT names a virtualenv with mutmut 3.9+ and pytest)", () => {
+  it("mutmut proposes on the changed function and green decides, and a second judgment of the same tree hits the cache and reaches the same verdict", { timeout: 600_000 }, async () => {
+    const z = zoo(
+      {
+        ".gitignore": "node_modules\n.venv\n",
+        "pyproject.toml": '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n\n[tool.mutmut]\nsource_paths = ["pkg"]\n',
+        "pkg/__init__.py": "",
+        "pkg/calc.py": "def double(n):\n    return n * 2\n",
+        "tests/test_calc.py": "from pkg.calc import double\n\ndef test_double():\n    assert double(2) == 4\n",
+      },
+      { vitest: false, venv: MUTMUT_VENV! },
+    );
+    z.commit({
+      "pkg/clamp.py": "def clamp(n):\n    if n > 10:\n        return 0\n    return n\n",
+      "tests/test_clamp.py": "from pkg.clamp import clamp\n\ndef test_clamp():\n    assert clamp(11) == 0\n    assert clamp(10) == 10\n",
+    });
+    const first = await judge(z.dir, { budgetMs: 300_000 });
+    expect([first.check?.runner, first.reverse?.cls, first.verdict.rule], first.verdict.reason).toEqual(["pytest", "load", "g3-mutant-killed@1"]);
+    expect(first.mutate?.engine).toEqual({ name: "mutmut", version: expect.stringMatching(/^3\.\d+/), inferred: false });
+    expect(first.mutate?.ran.find((m) => m.result === "killed")).toMatchObject({ at: "pkg/clamp.py:2", reported: "killed" });
+    expect(first.verdict.reason).toMatch(/placed by mutmut\)$/);
+    expect(first.gaps).toEqual([]);
+    const again = await judge(z.dir, { budgetMs: 299_000 });
+    expect([again.cache?.hit, again.verdict.rule, again.verdict.reason]).toEqual([false, first.verdict.rule, first.verdict.reason]);
+    expect(again.mutate!.cacheHits).toBeGreaterThan(0);
+    console.log(`per-mutant cache, pytest with mutmut ${first.mutate!.engine.version}: mutate ${first.mutate!.ms}ms then ${again.mutate!.ms}ms; verdict ${first.ms}ms then ${again.ms}ms`);
   });
 });
 

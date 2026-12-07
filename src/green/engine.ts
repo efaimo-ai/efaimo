@@ -1,16 +1,17 @@
 /**
- * Borrowed mutation engines. StrykerJS runs inside green's sandbox when the
- * judged tree has it installed, and a mutation-testing-report-schema report made
- * elsewhere (StrykerJS, Stryker.NET, Stryker4s, PIT through a converter) is read
- * as it is. Either way an engine only proposes: a result counts once green has
- * run that mutant alone with the real check (green.ts), so no engine's shortcut
- * decides a verdict.
+ * Borrowed mutation engines. StrykerJS and mutmut run inside green's sandbox when
+ * the judged tree has them installed, and a mutation-testing-report-schema report
+ * made elsewhere (StrykerJS, Stryker.NET, Stryker4s, PIT through a converter) is
+ * read as it is. Either way an engine only proposes: a result counts once green
+ * has run that mutant alone with the real check (green.ts), so no engine's
+ * shortcut decides a verdict.
  */
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { GreenError, runProc } from "./proc.js";
-import type { LiveLine } from "./mutate.js";
+import { outline, type LiveLine } from "./mutate.js";
 
 export type Reported = "killed" | "survived" | "unreached" | "other" | "skipped";
 
@@ -226,4 +227,186 @@ export async function runStryker(
     // a killed run leaves its copies of the tests behind, and the check would collect them
     fs.rmSync(path.join(cwd, ".stryker-tmp"), { recursive: true, force: true, maxRetries: 3 });
   }
+}
+
+/** mutmut's exit codes for a mutant (mutmut/stats.py) as green counts them. A timeout is a kill, as in the schema. */
+export function mapMutmut(code: unknown): Reported {
+  switch (code) {
+    case 1:
+    case 3:
+    case 24:
+    case -24:
+    case 36:
+    case 152:
+    case 255:
+      return "killed";
+    case 0:
+      return "survived";
+    case 5:
+    case 33:
+      return "unreached"; // no test ran its function
+    case null:
+    case undefined:
+    case 34:
+      return "skipped"; // not checked, or skipped
+    default:
+      return "other"; // caught by a type check, suspicious, a segfault, interrupted
+  }
+}
+
+export interface MutmutAt {
+  py: string;
+  version: string;
+  /** where mutmut runs, from the root: the nearest folder at or above the check's runner folder whose pyproject.toml or setup.cfg configures it, else the runner folder */
+  dir: string;
+}
+
+/** 3.9 is the first mutmut that records where each mutant is in the source (`source_span_by_key`) and runs on Windows. */
+export const mutmutReadable = (version: string) => {
+  const [major = 0, minor = 0] = version.split(".").map((n) => parseInt(n, 10));
+  return major > 3 || (major === 3 && minor >= 9);
+};
+
+/** mutmut as the interpreter the check runs pytest with has it. Never installs anything. */
+export function findMutmut(root: string, dir: string, py: string, env: NodeJS.ProcessEnv, cwd: string): MutmutAt | null {
+  // the installed metadata, read from green's own folder: nothing in the judged tree is imported
+  const r = spawnSync(py, ["-c", "from importlib.metadata import version; print(version('mutmut'))"], { cwd, env, encoding: "utf8", windowsHide: true });
+  const version = r.status === 0 ? r.stdout.trim() : "";
+  if (!version) return null;
+  const says = (d: string, file: string, re: RegExp) => {
+    try {
+      return re.test(fs.readFileSync(path.join(root, d, file), "utf8"));
+    } catch {
+      return false;
+    }
+  };
+  for (let d = dir === "." ? "" : dir; ; d = path.posix.dirname(d) === "." ? "" : path.posix.dirname(d)) {
+    if (says(d, "pyproject.toml", /^\s*\[tool\.mutmut\]/m) || says(d, "setup.cfg", /^\s*\[mutmut\]/m)) return { py, version, dir: d };
+    if (!d || d === "/") break;
+  }
+  return { py, version, dir };
+}
+
+const PY_DEF = /^(?:async\s+)?def\s+([\p{L}_][\p{L}\p{N}_]*)/u;
+
+/**
+ * The name mutmut gives the function a Python line is in: `x_f` for a top-level function, `xǁCǁm` for a method of a
+ * top-level class, null where mutmut mutates nothing (module level, a class body, a nested class).
+ */
+export function mutmutName(text: string, line: number): string | null {
+  const [top, next] = outline(text, line, "py");
+  if (!top || top.indent) return null;
+  const f = PY_DEF.exec(top.text)?.[1];
+  if (f) return `x_${f}`;
+  const c = /^class\s+([\p{L}_][\p{L}\p{N}_]*)/u.exec(top.text)?.[1];
+  const m = next && PY_DEF.exec(next.text.trimStart())?.[1];
+  return c && m ? `xǁ${c}ǁ${m}` : null;
+}
+
+/** The module part of a mutmut key for a file, as paths from where mutmut runs (mutmut's get_mutant_name). */
+export function mutmutModule(rel: string): string {
+  return rel.replace(/\.py$/, "").split("/").join(".").replace(/^src\./, "").replace(/\.__init__$/, "");
+}
+
+export interface MutmutFile {
+  meta: unknown;
+  spans: unknown;
+  mutated: string;
+}
+
+/**
+ * Runs mutmut on the given mutant name patterns in `m.dir` of the sandbox and reads back, for each of `files` it
+ * mutated, the results (`.meta`), the line index (`.spans`) and the mutated copy. Its `mutants` folder goes
+ * afterwards, or the check would collect the copies of the tests in it.
+ * shortcut: reads `mutants/`, mutmut's default; a `mutants_dir` set in its config reads as no results, so green's own
+ * mutator places the mutants. Read the setting when a repository that sets it needs mutmut here.
+ */
+export async function runMutmut(
+  m: MutmutAt,
+  o: { root: string; patterns: string[]; files: string[]; env: NodeJS.ProcessEnv; timeoutMs: number },
+): Promise<{ files: Map<string, MutmutFile> } | { failed: string }> {
+  const cwd = path.join(o.root, m.dir);
+  const out = path.join(cwd, "mutants");
+  try {
+    // the console script's entry point, so its worker processes import mutmut.__main__ under its own name
+    const p = await runProc(m.py, ["-c", "import sys; from mutmut.__main__ import cli; sys.exit(cli())", "run", ...o.patterns], { cwd, env: o.env, timeoutMs: o.timeoutMs });
+    if (p.timedOut) return { failed: "timeout" };
+    if (p.code !== 0) {
+      const lines = p.out.replace(/\x1b\[[0-9;]*m/g, "").trim().split("\n");
+      const err = lines.filter((l) => /error|failed/i.test(l)).at(-1) ?? lines.at(-1) ?? "";
+      return { failed: `exit ${p.code}${err.trim() ? `: ${err.trim().slice(0, 160)}` : ""}` };
+    }
+    const files = new Map<string, MutmutFile>();
+    for (const f of o.files) {
+      const at = path.join(out, ...path.posix.relative(m.dir, f).split("/"));
+      try {
+        files.set(f, { meta: JSON.parse(fs.readFileSync(at + ".meta", "utf8")), spans: JSON.parse(fs.readFileSync(at + ".spans", "utf8")), mutated: fs.readFileSync(at, "utf8") });
+      } catch {
+        /* mutmut did not mutate this file: outside its source_paths, or nothing in it to mutate */
+      }
+    }
+    return { files };
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true, maxRetries: 3 });
+  }
+}
+
+/**
+ * mutmut's mutants of one file that start on a changed line. mutmut writes each mutant as a whole copy of its
+ * function; the swap green applies is the source span mutmut records for it (`source_span_by_key`: line from one,
+ * column from zero in code points, end exclusive) with the text the mutant's copy has where the original copy has
+ * that span. A span that does not hold the whole difference between the two copies, or holds it at more than one
+ * place, gives no swap, and green leaves that mutant out.
+ */
+export function mutmutProposed(file: string, text: string, got: MutmutFile, lines: number[]): Proposed[] {
+  const meta = got.meta as { exit_code_by_key?: Record<string, unknown>; source_span_by_key?: Record<string, unknown> } | null;
+  const index = (got.spans as { version?: unknown; spans?: Record<string, unknown> } | null)?.spans;
+  if (!meta?.exit_code_by_key || !meta.source_span_by_key || !index) return [];
+  const copy = got.mutated.replace(/\r\n/g, "\n").split("\n");
+  const fn = (name: string) => {
+    const s = index[name];
+    return Array.isArray(s) && Number.isInteger(s[0]) && Number.isInteger(s[1]) ? copy.slice((s[0] as number) - 1, s[1] as number).join("\n").replace(name, "\0") : null;
+  };
+  const starts = [0];
+  for (let k = 0; k < text.length; k++) if (text[k] === "\n") starts.push(k + 1);
+  const off = (line: number, col: number) => {
+    const a = starts[line - 1];
+    if (a === undefined) return null;
+    const row = text.slice(a, starts[line] ?? text.length);
+    return a + [...row].slice(0, col).join("").length;
+  };
+  const want = new Set(lines);
+  const out: Proposed[] = [];
+  for (const [key, code] of Object.entries(meta.exit_code_by_key)) {
+    const span = meta.source_span_by_key[key];
+    if (!Array.isArray(span) || span.length !== 4 || !span.every(Number.isInteger) || !want.has(span[0])) continue;
+    const name = key.slice(key.lastIndexOf(".") + 1);
+    const orig = fn(name.slice(0, name.indexOf("__mutmut_")) + "__mutmut_orig");
+    const mutant = fn(name);
+    const a = off(span[0], span[1]);
+    const b = off(span[2], span[3]);
+    let swap: Proposed["swap"] = null;
+    let op = "mutmut";
+    if (orig !== null && mutant !== null && a !== null && b !== null && a <= b) {
+      const was = text.slice(a, b);
+      const t = was.replace(/\r\n/g, "\n");
+      let p = 0;
+      while (p < orig.length && p < mutant.length && orig[p] === mutant[p]) p++;
+      let s = 0;
+      while (s < orig.length - p && s < mutant.length - p && orig[orig.length - 1 - s] === mutant[mutant.length - 1 - s]) s++;
+      const at: number[] = [];
+      for (let k = orig.indexOf(t); k !== -1 && t; k = orig.indexOf(t, k + 1)) if (k <= p && k + t.length >= orig.length - s) at.push(k);
+      if (at.length === 1 && orig !== mutant) {
+        const k = at[0]!;
+        const now = mutant.slice(k, k + t.length + mutant.length - orig.length);
+        const short = (x: string) => x.trim().replace(/\s+/g, " ").slice(0, 30) || "nothing";
+        swap = { file, a, b, text: was.includes("\r\n") ? now.replace(/\n/g, "\r\n") : now };
+        op = `${short(t)} -> ${short(now)}`;
+      }
+    }
+    const reported = mapMutmut(code);
+    // mutmut runs a mutant only with the tests that called its function, so a survivor's function was reached
+    out.push({ file, line: span[0], op, reported, covered: reported === "survived", swap });
+  }
+  return out;
 }

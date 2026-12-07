@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { git } from "./change.js";
 import type { GreenReport } from "./green.js";
+import { blockAt, langOf } from "./mutate.js";
 
 /**
  * What green remembers about a repository, in the user's cache folder under an
@@ -12,6 +13,7 @@ import type { GreenReport } from "./green.js";
  * .git included):
  *
  *   <store>/cache/<key>.json  a whole report, for the same tree, check, engine and settings
+ *   <store>/mutants.json      green's own result for each mutant it ran alone, by mutantKey
  *   <store>/verdicts.jsonl    one row per verdict, by tree id (the plugin's Stop hook reads it)
  *   <store>/witness.jsonl     one row per test run an agent harness saw (the plugin's hooks write it)
  *
@@ -46,9 +48,10 @@ export function storeHome(): string {
  * Bump when a stored report would read differently today. 2: the grade words became solid, hollow, unproven
  * (2026-12-07). 3: two branches each took 3 the same day, one for hints and a cause that says how it was found,
  * one for mutants that name their engine, where only those green ran alone count. 4: both together, and H3
- * resting on green's tripwires (`reach`).
+ * resting on green's tripwires (`reach`). 5: mutant rows can come from the per-mutant cache (`cached`), and the
+ * mutation probe counts what it generated and its cache hits.
  */
-const REPORT_SHAPE = 4;
+const REPORT_SHAPE = 5;
 
 /**
  * The replay id names what decides a verdict; the key adds what bounds how far the probes get, and `mutation`
@@ -99,6 +102,75 @@ export function writeCache(root: string, key: string, report: GreenReport): void
       const aged = all.map((f) => ({ f, t: fs.statSync(path.join(cache, f)).mtimeMs })).sort((a, b) => a.t - b.t);
       for (const { f } of aged.slice(0, all.length - KEEP)) fs.rmSync(path.join(cache, f), { force: true });
     }
+  } catch {
+    /* best effort */
+  }
+}
+
+/** Bump when a mutant's result would read differently today. */
+const MUTANT_SHAPE = 1;
+
+/** The lockfiles a mutant's key reads, at the root and in the check's runner folder. */
+export const LOCKFILES = ["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "uv.lock", "poetry.lock", "Pipfile.lock", "pdm.lock", "go.mod", "go.sum"];
+
+/** One hash for files of the judged tree, by path and content; a missing file counts as missing. */
+export function filesDigest(paths: string[], read: (p: string) => Buffer | null): string {
+  const h = createHash("sha256");
+  for (const p of [...new Set(paths)].sort()) h.update(p + "\0").update(read(p) ?? "\0missing").update("\0");
+  return h.digest("hex");
+}
+
+/**
+ * A mutant's key in the per-mutant cache: the code it sits in (blockAt: its function, else its line's block), where
+ * in that code the swap goes and what it puts there, and what bounds a run of it besides that code: the test files
+ * that ran and the lockfiles (both by content), the check, its runner and the runner's version. Not the rest of the
+ * tree: a function it calls may have changed since, so a cached result says what green saw then and decides nothing
+ * now (green.ts).
+ */
+export function mutantKey(
+  m: { file: string; text: string; a: number; b: number; swap: string },
+  ctx: { tests: string; locks: string; check: string; runner: string | null; version: string | null },
+): string {
+  const blk = blockAt(m.text, m.a, langOf(m.file) ?? "js");
+  const input = [MUTANT_SHAPE, m.file, m.text.slice(blk.a, Math.max(blk.b, m.b)), m.a - blk.a, m.b - m.a, m.swap, ctx.tests, ctx.locks, ctx.check, ctx.runner, ctx.version, process.platform, process.versions.node];
+  return createHash("sha256").update(JSON.stringify(input)).digest("hex");
+}
+
+export interface MutantMemo {
+  result: string;
+  by?: string;
+  at: string;
+}
+
+const MEMO_KEEP = 5000;
+
+export function readMutantMemo(root: string): Map<string, MutantMemo> {
+  const dir = storeDir(root);
+  try {
+    const j = dir ? JSON.parse(fs.readFileSync(path.join(dir, "mutants.json"), "utf8")) : null;
+    if (j?.v === 1 && j.rows && typeof j.rows === "object") return new Map(Object.entries(j.rows as Record<string, MutantMemo>).filter(([, m]) => typeof m?.result === "string"));
+  } catch {
+    /* none yet, or a torn file */
+  }
+  return new Map();
+}
+
+/** Adds green's own results, newest last. */
+export function writeMutantMemo(root: string, fresh: Array<[string, { result: string; by?: string }]>): void {
+  const dir = storeDir(root);
+  if (!dir || !fresh.length) return;
+  try {
+    const all = readMutantMemo(root);
+    const at = new Date().toISOString();
+    for (const [k, v] of fresh) {
+      all.delete(k);
+      all.set(k, { result: v.result, ...(v.by ? { by: v.by } : {}), at });
+    }
+    fs.mkdirSync(dir, { recursive: true });
+    const tmp = path.join(dir, `mutants.${process.pid}.tmp`);
+    // shortcut: keeps the newest MEMO_KEEP, and two runs at once keep the later writer's rows; fine for a cache that only orders
+    fs.writeFileSync(tmp, JSON.stringify({ v: 1, rows: Object.fromEntries([...all].slice(-MEMO_KEEP)) }));
+    fs.renameSync(tmp, path.join(dir, "mutants.json"));
   } catch {
     /* best effort */
   }

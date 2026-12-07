@@ -26,6 +26,28 @@ All notable changes to efaimo are documented here. Format follows
   folders, so a Go check finds the modules it downloaded with the network
   off.
 
+- `efaimo green` borrows mutmut for Python lines when the check runs pytest
+  and the judged repository's interpreter has mutmut 3.9 or later (the first
+  release that records where each mutant is). green does not install it. It
+  runs mutmut in its sandbox on only the functions and methods that hold a
+  changed line, reads each mutant back as a swap on the source, and runs it
+  alone with the check before it counts, as with StrykerJS. The order is
+  `--mutation-report`, then StrykerJS for JavaScript and TypeScript lines and
+  mutmut for Python lines, then green's own, which still fill in when a
+  borrowed engine decides nothing. With an older mutmut, or none, a gap line
+  says so. mutmut 3.10.0 was run on Windows 11 with Python 3.14.
+- A per-mutant cache in green's store (`mutants.json`). The key is the
+  function or block the mutant is in, the mutation itself, the test files
+  that ran, the lockfiles, the check and the runner with its version. A later
+  judgment runs a mutant it saw caught first and a survivor last. A result
+  read back is marked `cached: true` in its row and as `cached` in the
+  predicate's `probes.mutants`, and counts toward no verdict: the key leaves
+  out the code the function calls, so it cannot make a green solid (G3) or
+  hollow (H4). `--no-cache` reads none of it.
+- `denominator: green mutants <kind> n=<int>` lines on stderr for what the
+  mutation probe generated and ran, and for uncovered, compile error, timeout
+  and cache hit when there are any.
+
 ### Fixed
 
 - `efaimo green`: a canary planted beside a test file at the repository

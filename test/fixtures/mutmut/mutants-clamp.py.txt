@@ -1,0 +1,89 @@
+from mutmut.mutation.trampoline import wrap_in_trampoline as _mutmut_mutated, MutantDict
+
+
+from mutmut.mutation.trampoline import get_class_attribute as _mutmut_get_class_attribute
+mutants_x_clamp__mutmut: MutantDict = {}  # type: ignore # mutmut generated
+@_mutmut_mutated(mutants_x_clamp__mutmut)
+def clamp(n):
+    if n > 10:
+        return 0
+    return n
+def x_clamp__mutmut_orig(n):
+    if n > 10:
+        return 0
+    return n
+def x_clamp__mutmut_1(n):
+    if n >= 10:
+        return 0
+    return n
+def x_clamp__mutmut_2(n):
+    if n > 11:
+        return 0
+    return n
+def x_clamp__mutmut_3(n):
+    if n > 10:
+        return 1
+    return n
+
+mutants_x_clamp__mutmut['_mutmut_orig'] = x_clamp__mutmut_orig # type: ignore # mutmut generated
+mutants_x_clamp__mutmut['x_clamp__mutmut_1'] = x_clamp__mutmut_1 # type: ignore # mutmut generated
+mutants_x_clamp__mutmut['x_clamp__mutmut_2'] = x_clamp__mutmut_2 # type: ignore # mutmut generated
+mutants_x_clamp__mutmut['x_clamp__mutmut_3'] = x_clamp__mutmut_3 # type: ignore # mutmut generated
+mutants_x_greet__mutmut: MutantDict = {}  # type: ignore # mutmut generated
+
+
+@_mutmut_mutated(mutants_x_greet__mutmut)
+def greet(name):
+    return "🙂" + name
+
+
+def x_greet__mutmut_orig(name):
+    return "🙂" + name
+
+
+def x_greet__mutmut_1(name):
+    return "🙂" - name
+
+
+def x_greet__mutmut_2(name):
+    return "XX🙂XX" + name
+
+mutants_x_greet__mutmut['_mutmut_orig'] = x_greet__mutmut_orig # type: ignore # mutmut generated
+mutants_x_greet__mutmut['x_greet__mutmut_1'] = x_greet__mutmut_1 # type: ignore # mutmut generated
+mutants_x_greet__mutmut['x_greet__mutmut_2'] = x_greet__mutmut_2 # type: ignore # mutmut generated
+
+
+LIMIT = 3
+mutants_xǁBoxǁsize__mutmut: MutantDict = {}  # type: ignore # mutmut generated
+mutants_xǁBoxǁsame__mutmut: MutantDict = {}  # type: ignore # mutmut generated
+
+
+class Box:
+    @_mutmut_mutated(mutants_xǁBoxǁsize__mutmut)
+    def size(self, n):
+        return n * 2
+    def xǁBoxǁsize__mutmut_orig(self, n):
+        return n * 2
+    def xǁBoxǁsize__mutmut_1(self, n):
+        return n / 2
+    def xǁBoxǁsize__mutmut_2(self, n):
+        return n * 3
+
+    @_mutmut_mutated(mutants_xǁBoxǁsame__mutmut)
+    def same(self, a, b):
+        return (a ==
+                b)
+
+    def xǁBoxǁsame__mutmut_orig(self, a, b):
+        return (a ==
+                b)
+
+    def xǁBoxǁsame__mutmut_1(self, a, b):
+        return (a != b)
+
+mutants_xǁBoxǁsize__mutmut['_mutmut_orig'] = _mutmut_get_class_attribute(Box, 'xǁBoxǁsize__mutmut_orig') # type: ignore # mutmut generated
+mutants_xǁBoxǁsize__mutmut['xǁBoxǁsize__mutmut_1'] = _mutmut_get_class_attribute(Box, 'xǁBoxǁsize__mutmut_1') # type: ignore # mutmut generated
+mutants_xǁBoxǁsize__mutmut['xǁBoxǁsize__mutmut_2'] = _mutmut_get_class_attribute(Box, 'xǁBoxǁsize__mutmut_2') # type: ignore # mutmut generated
+
+mutants_xǁBoxǁsame__mutmut['_mutmut_orig'] = _mutmut_get_class_attribute(Box, 'xǁBoxǁsame__mutmut_orig') # type: ignore # mutmut generated
+mutants_xǁBoxǁsame__mutmut['xǁBoxǁsame__mutmut_1'] = _mutmut_get_class_attribute(Box, 'xǁBoxǁsame__mutmut_1') # type: ignore # mutmut generated
