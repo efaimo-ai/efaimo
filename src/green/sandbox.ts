@@ -39,7 +39,8 @@ export function onSignal(sig: "SIGINT" | "SIGTERM", exit: (code: number) => void
 }
 
 export function makeSandbox(change: Change, opts: { network: boolean }): Sandbox {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "efaimo-green-"));
+  // .native gives the long form of a Windows 8.3 temp path (C:UsersRUNNER~1), the form git and the runners report
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "efaimo-green-")));
   for (const d of ["scratch", "home", "appdata", "localappdata", "tmp", "xdg", "no-hooks"]) fs.mkdirSync(path.join(dir, d));
   // asdf reads the global tool versions from HOME; the file names versions and nothing else
   const toolVersions = path.join(os.homedir(), ".tool-versions");
@@ -80,7 +81,7 @@ export function makeSandbox(change: Change, opts: { network: boolean }): Sandbox
       fs.copyFileSync(path.join(change.root, p), to);
     }
     for (const p of change.overlay.remove) fs.rmSync(path.join(root, p), { force: true });
-    const real = fs.realpathSync(root);
+    const real = fs.realpathSync.native(root);
     const links = shadowNodeModules(change.root, real);
     const base = isolatedEnv(dir, opts.network);
     const envAt = (rel: string, extra: Record<string, string> = {}) => {
@@ -123,7 +124,7 @@ function shadowNodeModules(repo: string, root: string): number {
     }
     const dst = path.join(root, d, "node_modules");
     if (st.isSymbolicLink()) {
-      fs.symlinkSync(fs.realpathSync(src), dst, "junction");
+      fs.symlinkSync(fs.realpathSync.native(src), dst, "junction");
       n++;
     } else if (st.isDirectory()) n += shadow(src, dst, repo, root, true);
   }
@@ -144,7 +145,7 @@ function shadow(src: string, dst: string, repo: string, root: string, top: boole
       }
       let target = s;
       if (e.isSymbolicLink()) {
-        const rel = path.relative(repo, fs.realpathSync(s));
+        const rel = path.relative(repo, fs.realpathSync.native(s));
         if (rel && !rel.startsWith("..") && !path.isAbsolute(rel) && !rel.split(path.sep).includes("node_modules")) target = path.join(root, rel);
       }
       if (fs.statSync(target).isDirectory()) fs.symlinkSync(target, t, "junction");

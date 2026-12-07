@@ -26,7 +26,8 @@ try {
         session: String(input.session_id ?? ""),
         tool: String(input.tool_name ?? ""),
         cmd: cmd.slice(0, 300),
-        dir: path.relative(root, run.dir).split(path.sep).join("/"),
+        // git names the root in its long form; the harness's cwd can be a Windows 8.3 short path
+        dir: path.relative(root, fs.realpathSync.native(run.dir)).split(path.sep).join("/"),
         tree,
         ok: !failed,
         exit: code === undefined ? null : Number(code),

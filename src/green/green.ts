@@ -475,7 +475,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
 
   const sb = makeSandbox(change, { network: o.network });
   try {
-    const rel = path.relative(change.root, fs.realpathSync(o.cwd)).split(path.sep).join("/");
+    const rel = path.relative(change.root, fs.realpathSync.native(o.cwd)).split(path.sep).join("/");
     const check = resolveCheck(sb.root, rel.startsWith("..") ? "" : rel, o.cmd);
     const step: RunnerStep | null = check.runner;
     const adapter = step ? ADAPTERS[step.runner] : null;
