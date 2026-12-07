@@ -173,15 +173,16 @@ jobs:
           echo "$MCP_PUBLISHER_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" mcp-publisher
       # The registry fetches this exact URL; a version npm accepted a moment ago
-      # can take a little while to be served there.
+      # can take a little while to be served there (0.7.1 took about six
+      # minutes, past the five this used to wait).
       - name: wait for npm to serve this version
         run: |
           ver="$(node -p "require('./package.json').version")"
-          for i in $(seq 1 30); do
+          for i in $(seq 1 60); do
             curl -fsS -o /dev/null "https://registry.npmjs.org/efaimo/$ver" && exit 0
             sleep 10
           done
-          echo "registry.npmjs.org still does not serve efaimo@$ver after 5 minutes"
+          echo "registry.npmjs.org still does not serve efaimo@$ver after 10 minutes"
           exit 1
       # The registry takes each version once, so re-running this job after it
       # succeeded (to finish a failed later step, say) would fail at publish.

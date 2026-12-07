@@ -4,7 +4,7 @@ All notable changes to efaimo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.8.0] - 2026-12-08
 
 ### Added
 
@@ -31,10 +31,20 @@ All notable changes to efaimo are documented here. Format follows
   `go list` says with the check's tags and with cgo on and off, counts
   toward no verdict: its tests are not missing, it takes no mutant, and a
   gap line says to judge it again where CI builds it. When `go list` gives
-  no answer here, a gap line says green could not tell.
+  no answer here, a gap line says green could not tell. Only those eight
+  ports are asked: a file that only another port builds (`_plan9.go`) reads
+  as built nowhere, so a changed test file there counts as never run (H1) and
+  a changed source file takes mutants. This machine's own port is not asked
+  with cgo flipped, so a changed `//go:build windows && !cgo` file on Windows
+  with cgo on still takes mutants. Of a Makefile's `test` target green reads
+  the recipe and the Makefile's simple variables, not its prerequisites
+  (`test: build`); a recipe that needs a make function such as `$(shell ...)`
+  is left for the CI step, then `go test ./...`.
 - The sandbox points `GOPATH`, `GOMODCACHE` and `GOCACHE` at their real
   folders, so a Go check finds the modules it downloaded with the network
-  off.
+  off. Values saved with `go env -w` are not read, because the folder that
+  holds them moves with HOME, so a `GOFLAGS` or `GOPRIVATE` kept there does
+  not reach the check.
 
 - `efaimo green` borrows mutmut for Python lines when the check runs pytest
   and the judged repository's interpreter has mutmut 3.9 or later (the first
@@ -49,7 +59,14 @@ All notable changes to efaimo are documented here. Format follows
   decorated function (mutmut leaves those alone, but for a lone
   `@staticmethod` or `@classmethod`), outside the folder where mutmut is set
   up, or in a change whose mutants a report or StrykerJS already placed.
-  mutmut 3.10.0 was run on Windows 11 with Python 3.14.
+  mutmut runs in a copy that holds the code it mutates, `tests/`, `test/`,
+  `test*.py`, `pyproject.toml`, `setup.cfg`, the lockfiles and what its
+  `also_copy` setting adds (a `pytest.ini` is not among them), so a
+  repository whose tests need another file can make it fail; a gap line then
+  says `mutmut failed` and green's own mutator places the mutants. A
+  `mutants_dir` set in mutmut's config is not read, so there too green's own
+  mutator places them. mutmut 3.10.0 was run on Windows 11 with Python 3.14,
+  and on Linux with Python 3.13 in CI.
 - A per-mutant cache in green's store (`mutants.json`). The key is the
   function or block the mutant is in, the mutation itself, the test files
   that ran, the lockfiles and `requirements*.txt` files, the check and the
@@ -858,6 +875,7 @@ First release.
   Documented rule set (`docs/RULES.md`), token methodology (`docs/METHODOLOGY.md`),
   and integration guide (`docs/INTEGRATIONS.md`).
 
+[0.8.0]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.8.0
 [0.7.1]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.7.1
 [0.7.0]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.7.0
 [0.6.2]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.6.2

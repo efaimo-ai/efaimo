@@ -262,15 +262,13 @@ A verdict is **solid** (the check failed because of the change, on purpose),
 **hollow** (the changed tests never ran, the check cannot go red, no test
 reaches the changed lines, or nothing notices the change), or **unproven**. The rules, the evidence each verdict has
 to carry and the zoo are in [spec/green-levels](./spec/green-levels/README.md).
-It runs vitest, jest, pytest and `node --test`, and in the repository (not yet
-in a published release) `go test`. It exits 1 on a hollow green, and
+It runs vitest, jest, pytest, `node --test` and `go test`. It exits 1 on a hollow green, and
 writes the verdict as an in-toto predicate with `--predicate`. The same command
 is on npm under a short name of its own: `npx provegreen`.
 
 Mutants come from the judged repository's own StrykerJS for JavaScript and
-TypeScript lines, and in the repository (not yet in a published release) from
-its own mutmut (3.9 or later, with pytest) for Python lines. green never installs either and falls back to its own mutator. A mutant
-decides only after green has run it alone with the check. Also not yet released: green keeps each
+TypeScript lines and its own mutmut (3.9 or later, with pytest) for Python lines. green never installs either and falls back to its own mutator. A mutant
+decides only after green has run it alone with the check. green keeps each
 mutant's result, keyed on the function it sits in, the tests that ran and the
 lockfiles, so judging the same code again runs the mutants it saw caught first.
 A result read back that way is marked `cached` and counts toward no verdict.

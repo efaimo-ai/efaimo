@@ -1,6 +1,6 @@
 {
   "name": "provegreen",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Does the green bear load? Judge whether the tests that pass on a change could have failed. A short name for efaimo green.",
   "type": "module",
   "bin": {
@@ -10,7 +10,7 @@
     "cli.js"
   ],
   "dependencies": {
-    "efaimo": "^0.7.1"
+    "efaimo": "^0.8.0"
   },
   "engines": {
     "node": ">=22"

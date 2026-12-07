@@ -1,7 +1,7 @@
 {
   "name": "efaimo-green",
   "displayName": "efaimo green",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Does the green bear load? A green skill and an MCP tool that run efaimo green on a change before an agent reports it done because tests pass, and hooks that record the test runs the agent makes so a verdict can be matched to them.",
   "author": {
     "name": "efaimo ai",
