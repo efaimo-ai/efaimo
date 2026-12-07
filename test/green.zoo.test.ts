@@ -5,7 +5,7 @@
  * that must NOT be accused, and checks that the judged checkout comes out of
  * every run byte for byte as it went in.
  */
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { execFileSync, execSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -21,6 +21,18 @@ const VITEST = fs.realpathSync(path.join(here, "..", "node_modules", "vitest"));
 const made: string[] = [];
 afterAll(() => {
   for (const d of made) fs.rmSync(d, { recursive: true, force: true });
+});
+
+// A case that fails on a CI runner leaves only the assertion behind, so print what green said:
+// on 2026-12-07 one windows-latest run ended a case with no verdict rule and nothing to say why.
+let last: GreenReport | null = null;
+beforeEach(({ onTestFailed }) => {
+  last = null;
+  onTestFailed(() => {
+    if (!last) return;
+    const { verdict, gaps, reverse, mutate, ms } = last;
+    console.log(`green said: ${JSON.stringify({ verdict, gaps, reverse, mutate: mutate && { ran: mutate.ran.slice(-3), skipped: mutate.skipped, ms: mutate.ms }, ms })}`);
+  });
 });
 
 type Files = Record<string, string | null>;
@@ -83,6 +95,7 @@ function snapshot(dir: string): string {
 async function judge(dir: string, extra: Partial<Parameters<typeof runGreen>[0]> = {}): Promise<GreenReport> {
   const before = snapshot(dir);
   const r = await runGreen({ cwd: dir, budgetMs: 120_000, network: false, mutants: 10, ...extra });
+  last = r;
   expect(snapshot(dir), "the judged checkout changed").toBe(before);
   expect(execFileSync("git", ["worktree", "list"], { cwd: dir, encoding: "utf8" }).trim().split("\n")).toHaveLength(1);
   return r;
