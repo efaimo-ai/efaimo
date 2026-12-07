@@ -279,6 +279,8 @@ describe("green change classification", () => {
   it("knows tests, support, runner config and source by name", () => {
     expect(["a/b.test.ts", "x/__tests__/y.tsx", "tests/test_a.py", "pkg/a_test.py", "calc_test.go", "pkg/x/y_test.go"].map(kindOf)).toEqual(["test", "test", "test", "test", "test", "test"]);
     expect(["test/helpers.ts", "tests/conftest.py", "test/fixtures/x.json", "pkg/testdata/in.txt"].map(kindOf)).toEqual(["support", "support", "support", "support"]);
+    // go test never builds a package under testdata, so a _test.go there is a fixture
+    expect(["pkg/testdata/src/a/a_test.go", "testdata/x_test.go", "pkg/testdata_test.go"].map(kindOf)).toEqual(["support", "support", "test"]);
     expect(["vitest.config.ts", "package.json", "setup.py", "tsconfig.build.json", "go.mod", "go.sum", "go.work"].map(kindOf)).toEqual(["config", "config", "config", "config", "config", "config", "config"]);
     expect(["src/a.ts", "lib/b.py", "types.d.ts", "README.md", "calc.go"].map(kindOf)).toEqual(["source", "source", "other", "other", "source"]);
     expect(["vitest.workspace.ts", "apps/a/vite.config.ts", "jest.config.js", "package.json"].map(isHarness)).toEqual([true, true, true, false]);

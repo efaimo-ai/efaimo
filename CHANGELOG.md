@@ -13,7 +13,10 @@ All notable changes to efaimo are documented here. Format follows
   the check is the Makefile's `test` recipe, else the first `go test` step
   in `.github/workflows`, else `go test ./...` when the module has test
   files. A changed `_test.go` file counts as run when a test it declares
-  ran (a suite's methods count for the file that declares them). The canary
+  ran (a suite's methods count for the file that declares them), and one
+  that declares no test go runs (helpers, `TestMain`, a suite's type, an
+  Example with no output comment) counts as run when its package's tests
+  did. A `_test.go` under `testdata/` is a fixture, as go test sees it. The canary
   is a failing `Test` in the changed test's package, reverse-apply and
   mutants run the changed files' packages with `-run` built from the tests
   they declare, and green's own mutator has Go operators: comparisons,

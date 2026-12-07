@@ -749,6 +749,19 @@ describe.skipIf(!hasGo)("green zoo: go test", () => {
     expect(r.mutate?.ran.at(-1)).toMatchObject({ at: "calc/clamp.go:4", op: " > ", result: "killed" });
   });
 
+  it("a changed test file that declares no test to run counts as run when its package's tests ran: a helper, an Example with no output, a testdata fixture", TG, async () => {
+    const helper = (word: string) => `package calc\n\nimport "testing"\n\nfunc eq(t *testing.T, got, want int) {\n\tt.Helper()\n\tif got != want {\n\t\tt.Fatalf("got %d, ${word} %d", got, want)\n\t}\n}\n`;
+    const z = zoo({ ...calc, "calc/calc_test.go": goTest("calc", "TestDouble", "\teq(t, Double(2), 4)\n"), "calc/helpers_test.go": helper("want") }, { vitest: false });
+    z.commit({
+      "calc/helpers_test.go": helper("wanted"),
+      "calc/example_test.go": "package calc\n\nfunc ExampleDouble() {\n\t_ = Double(2)\n}\n",
+      "calc/testdata/src/a/a_test.go": goTest("a", "TestA", ""),
+    });
+    const r = await judge(z.dir);
+    expect(r.change.tests).toEqual(["calc/example_test.go", "calc/helpers_test.go"]);
+    expect([r.inventory?.missing, r.verdict.status, r.verdict.code]).toEqual([[], "unproven", "G2"]);
+  });
+
   it("red is not judged", TG, async () => {
     const z = zoo(calc, { vitest: false });
     z.commit({ "calc/calc_test.go": goTest("calc", "TestDouble", '\tif Double(2) != 5 {\n\t\tt.Fatal("Double(2) != 5")\n\t}\n') });

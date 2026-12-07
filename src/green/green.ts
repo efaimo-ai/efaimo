@@ -10,7 +10,7 @@ import { deafCause, deafHints, type Hints } from "./hints.js";
 import { diffLines, langOf, liveLines, mutantsFor, onlyInert, sameCode } from "./mutate.js";
 import { findMutmut, findStryker, loadReport, mutmutModule, mutmutName, mutmutProposed, mutmutReadable, onChangedLines, parseReport, runMutmut, runStryker, strykerRanges, type Proposed, type Reported } from "./engine.js";
 import { GreenError, runProc, type Proc } from "./proc.js";
-import { ADAPTERS, type Adapter, type FileResult, type RunReport } from "./runners.js";
+import { ADAPTERS, goTests, type Adapter, type FileResult, type RunReport } from "./runners.js";
 import { makeSandbox, type Sandbox } from "./sandbox.js";
 import { plant, readMarks, throwAt, trip, trippable, tripwireSpots } from "./tripwire.js";
 import { decide, exitCode, mutantEvidence, RULES, type CanaryEvidence, type Evidence, type RevClass, type Verdict } from "./verdict.js";
@@ -572,8 +572,18 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
 
     // ---- inventory: every changed test file against the files the run collected
     const ran = (f: FileResult | undefined) => !!f && (f.passed + f.failed > 0 || !!f.loadError);
-    const missing = tests.filter((t) => !ran(rep.files.get(t)) && !(rep.files.get(t)?.skipped ?? 0));
-    const skippedOnly = tests.filter((t) => !ran(rep.files.get(t)) && (rep.files.get(t)?.skipped ?? 0) > 0);
+    // a Go test file that declares no test to run (helpers, TestMain, a suite's type, an Example with no output) takes its package's results
+    const resultOf = (t: string): FileResult | undefined => {
+      const own = rep.files.get(t);
+      if (own || !t.endsWith("_test.go")) return own;
+      const d = goTests(j.read(t)?.toString("utf8") ?? "");
+      if (d.tops.length || d.methods.length) return own;
+      const peers = [...rep.files].filter(([k]) => path.posix.dirname(k) === path.posix.dirname(t)).map(([, f]) => f);
+      const sum = (k: "passed" | "failed" | "skipped") => peers.reduce((n, f) => n + f[k], 0);
+      return peers.length ? { passed: sum("passed"), failed: sum("failed"), skipped: sum("skipped"), failures: [], loadError: peers.find((f) => f.loadError)?.loadError ?? null } : undefined;
+    };
+    const missing = tests.filter((t) => !ran(resultOf(t)) && !(resultOf(t)?.skipped ?? 0));
+    const skippedOnly = tests.filter((t) => !ran(resultOf(t)) && (resultOf(t)?.skipped ?? 0) > 0);
     report.inventory = { changed: tests, missing: missing.map((f) => ({ file: f, tests: testCount(path.join(sb.root, f)) })), skippedOnly };
     if (skippedOnly.length) j.gaps.push(`${plural(skippedOnly.length, "changed test file")} ran with every test skipped: ${skippedOnly.join(", ")}`);
     if (tests.length) {
@@ -657,7 +667,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     if (pre.status === "hollow" || canary.failed === 0) return finish(evidence, j);
 
     // ---- reverse-apply: the change's tests (those that ran) on the base's code
-    const ranTests = tests.filter((t) => ran(rep.files.get(t)));
+    const ranTests = tests.filter((t) => ran(resultOf(t)));
     const revertable = change.files.filter((f) => f.kind !== "test" && f.kind !== "support" && !isHarness(f.path));
     if (ranTests.length && revertable.length && j.left() > 5000) {
       ui?.step("reverse", `${plural(ranTests.length, "test file")} on ${short(change.base)}`);

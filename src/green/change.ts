@@ -44,7 +44,8 @@ export function kindOf(p: string): Kind {
     /\.(test|spec)\.[cm]?[jt]sx?$/.test(base) ||
     /^test_.+\.py$/.test(base) ||
     /.+_test\.py$/.test(base) ||
-    /.+_test\.go$/.test(base) ||
+    // go test never builds a package under testdata, so a _test.go there is a fixture
+    (/.+_test\.go$/.test(base) && !/(^|\/)testdata\//.test(p)) ||
     /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p)
   ) {
     return "test";

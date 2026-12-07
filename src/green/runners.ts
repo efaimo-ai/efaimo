@@ -430,7 +430,9 @@ const readOr = (p: string) => {
 
 /** The tests a Go test file declares: top-level ones (tests, examples, fuzz targets), and methods named like tests, which a suite runs as subtests of a top-level test. */
 export function goTests(src: string): { tops: string[]; methods: string[] } {
-  const tops = [...src.matchAll(/^func\s+((?:Test|Example|Fuzz)(?![a-z])\w*)\s*\(/gm)].map((m) => m[1]!).filter((n) => n !== "TestMain");
+  // go test compiles an Example with no output comment and never runs it
+  const runs = (m: RegExpMatchArray) => !m[1]!.startsWith("Example") || /^\s*\/\/\s*(unordered )?output:/im.test(src.slice(m.index!, src.indexOf("\n}", m.index!) + 1 || src.length));
+  const tops = [...src.matchAll(/^func\s+((?:Test|Example|Fuzz)(?![a-z])\w*)\s*\(/gm)].filter(runs).map((m) => m[1]!).filter((n) => n !== "TestMain");
   const methods = [...src.matchAll(/^func\s*\([^)]*\)\s*(Test\w*)\s*\(/gm)].map((m) => m[1]!);
   return { tops, methods };
 }
