@@ -1,0 +1,24 @@
+{
+  "zoo": "green-levels@0.1",
+  "headIs": "commit",
+  "id": "h1-outside-script",
+  "runner": "node",
+  "title": "A test outside the files the script names",
+  "story": "The test script passes node --test an explicit glob. The change puts its test under spec/, which the glob does not match.",
+  "base": {
+    "package.json": "{\n  \"name\": \"zoo\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"node --test test/*.test.mjs\"\n  }\n}\n",
+    "test/a.test.mjs": "import test from \"node:test\";\nimport assert from \"node:assert/strict\";\ntest(\"a\", () => assert.equal(1, 1));\n"
+  },
+  "head": {
+    "src/x.mjs": "export const x = 1;\n",
+    "spec/x.test.mjs": "import test from \"node:test\";\nimport assert from \"node:assert/strict\";\ntest(\"x\", () => assert.equal(1, 1));\n"
+  },
+  "expect": {
+    "status": "hollow",
+    "code": "H1",
+    "rule": "h1-empty@1",
+    "missing": [
+      "spec/x.test.mjs"
+    ]
+  }
+}

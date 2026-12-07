@@ -1,0 +1,22 @@
+{
+  "zoo": "green-levels@0.1",
+  "headIs": "commit",
+  "id": "solid-reverse-node",
+  "runner": "node",
+  "title": "The same kind of fix under node --test",
+  "story": "sum() returned the length. The change makes it add and tests it; on the old sum() the test fails on assert.equal.",
+  "base": {
+    "package.json": "{\n  \"name\": \"zoo\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"node --test\"\n  }\n}\n",
+    "src/sum.mjs": "export const sum = (xs) => xs.length;\n",
+    "test/keep.test.mjs": "import test from \"node:test\";\ntest(\"keep\", () => {});\n"
+  },
+  "head": {
+    "src/sum.mjs": "export const sum = (xs) => xs.reduce((a, b) => a + b, 0);\n",
+    "test/sum.test.mjs": "import test from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { sum } from \"../src/sum.mjs\";\ntest(\"sums\", () => assert.equal(sum([2, 3]), 5));\n"
+  },
+  "expect": {
+    "status": "solid",
+    "code": "G3",
+    "rule": "g3-rev-assert@1"
+  }
+}

@@ -229,6 +229,51 @@ every run rather than letting a saturated number look like a good score.
 There is no findability grade, on purpose:
 [docs/METHODOLOGY.md](./docs/METHODOLOGY.md) has the method, its limits, and why.
 
+## Does the green bear load?
+
+> **Unreleased.** `efaimo green` is on the way to 0.7.0. The published `efaimo`
+> package does not have it yet, so `npx efaimo green` does not work today.
+
+An agent reports a change as done because the tests pass. `efaimo green` checks
+whether that green could have gone red for this change: it runs the change's
+test check itself, plants a failing canary where the changed tests live, runs
+the change's tests against the old code, and mutates the changed lines, cheapest
+probe first, until one decides.
+
+```text
+$ npx efaimo green
+efaimo green · Green Levels v0
+change  08ff174..786ac61 · 1 test file, 1 source file, 1 config file changed
+check   npm test · vitest run · vitest 4.1.12
+
+  run        npm test                 exit 0 · 1 passed in 1 file · 1.1s
+  inventory  1 changed test file      0 of 1 ran
+  canary     2 planted, 1 per folder  1 caught · 1 never collected · 0.9s
+  cause      vitest.config.ts         1 project, none in apps/
+
+hollow  npm test passed, but none of its 1 changed test file ran
+        apps/b/greet.test.ts  1 test
+        apps/b is not a project in vitest.config.ts
+        apps/b/vitest.config.ts is never loaded by npm test
+
+0 of 1 greens bear load · hollow · replay 27973b · 3.4s
+```
+
+That run is the `h1-outside-projects` case of the zoo that ships with the rules.
+A verdict is **solid** (the check failed because of the change, on purpose),
+**hollow** (the changed tests never ran, the check cannot go red, or nothing
+notices the change), or **unproven**. The rules, the evidence each verdict has
+to carry and the zoo are in [spec/green-levels](./spec/green-levels/README.md).
+It runs vitest, jest, pytest and `node --test`, exits 1 on a hollow green, and
+writes the verdict as an in-toto predicate with `--predicate`.
+
+In Claude Code, the `efaimo-green` plugin adds `/green` and records the agent's
+own test runs, so a verdict can say whether the agent ever saw this tree pass:
+
+```text
+/plugin install efaimo-green --marketplace efaimo-ai/efaimo
+```
+
 ## From an agent
 
 `efaimo mcp` runs efaimo as a small, read-only MCP server, so an agent can lint or

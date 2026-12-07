@@ -4,6 +4,35 @@ All notable changes to efaimo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **`efaimo green`: does the green bear load?** Judges whether a passing test
+  check could have failed for one change. It runs the check itself and reads
+  the runner's report, compares the changed test files with the files that
+  ran, plants a failing canary where the changed tests live and a control
+  where the run already reaches, runs the change's tests against the base's
+  source, and mutates changed lines until a probe decides. Verdicts are
+  solid, hollow (H1 the changed tests never ran, H2 the check cannot go red,
+  H4 nothing notices the change) and unproven, each naming the rule that
+  decided it. Exit 1 on a hollow green. vitest, jest, pytest and
+  `node --test`. The judged checkout is never written to: every probe runs in
+  a separate git worktree.
+- **Green Levels v0 and its zoo** in `spec/green-levels`: the rules any judge
+  can implement, the proof a hollow verdict has to carry, and fourteen small
+  repositories with the verdict each must get. The builder fixes every commit
+  id, so a judge's replay id can be compared across machines.
+- **`--predicate <file>`** writes the verdict as an in-toto predicate
+  (`https://efaimo.com/green/v0`) for `actions/attest` or `cosign attest`.
+  Inside GitHub Actions it also writes check annotations that put the evidence
+  on the pull request's lines, and a step summary.
+- **`efaimo mcp --green`** exposes `efaimo_green_check`, the only MCP tool that
+  runs the judged repository's code; it stays off unless the flag is given.
+- **A Claude Code plugin**, `efaimo-green`, in `plugin/`: a `/green` skill, the
+  MCP tool, and hooks that record the agent's own test runs on each tree so a
+  verdict can say whether the agent ever saw this tree pass.
+
 ## [0.6.2] - 2026-11-16
 
 ### Fixed

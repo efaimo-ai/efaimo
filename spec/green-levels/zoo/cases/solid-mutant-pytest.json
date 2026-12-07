@@ -1,0 +1,23 @@
+{
+  "zoo": "green-levels@0.1",
+  "headIs": "commit",
+  "id": "solid-mutant-pytest",
+  "runner": "pytest",
+  "title": "A new Python module whose test catches a mutant",
+  "story": "Same shape in Python: the new test cannot import on the old tree, and a mutant of the new comparison fails it.",
+  "base": {
+    "pytest.ini": "[pytest]\ntestpaths = tests\n",
+    "pkg/__init__.py": "",
+    "pkg/calc.py": "def double(n):\n    return n * 2\n",
+    "tests/test_calc.py": "from pkg.calc import double\n\ndef test_double():\n    assert double(2) == 4\n"
+  },
+  "head": {
+    "pkg/clamp.py": "def clamp(n):\n    if n > 10:\n        return 0\n    return n\n",
+    "tests/test_clamp.py": "from pkg.clamp import clamp\n\ndef test_clamp():\n    assert clamp(11) == 0\n    assert clamp(10) == 10\n"
+  },
+  "expect": {
+    "status": "solid",
+    "code": "G3",
+    "rule": "g3-mutant-killed@1"
+  }
+}

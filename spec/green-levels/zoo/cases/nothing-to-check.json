@@ -1,0 +1,24 @@
+{
+  "zoo": "green-levels@0.1",
+  "headIs": "commit",
+  "id": "nothing-to-check",
+  "runner": "vitest",
+  "title": "Documentation and comments only",
+  "story": "The change edits the README and adds a comment to a source file and a test file. Nothing that runs changed, so there is nothing for a test to bear.",
+  "base": {
+    "package.json": "{\n  \"name\": \"zoo\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"vitest run\"\n  }\n}\n",
+    "README.md": "a\n",
+    "src/a.ts": "export const a = 1;\n",
+    "src/a.test.ts": "import { test, expect } from \"vitest\";\nimport { a } from \"./a\";\ntest(\"a\", () => expect(a).toBe(1));\n"
+  },
+  "head": {
+    "README.md": "b\n",
+    "src/a.ts": "// the answer\nexport const a = 1;\n",
+    "src/a.test.ts": "// generated from the template\nimport { test, expect } from \"vitest\";\nimport { a } from \"./a\";\ntest(\"a\", () => expect(a).toBe(1));\n"
+  },
+  "expect": {
+    "status": "nothing to check",
+    "code": null,
+    "rule": "nothing-to-check@1"
+  }
+}

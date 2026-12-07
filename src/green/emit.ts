@@ -42,6 +42,7 @@ export function predicate(r: GreenReport) {
       // green's tripwires on changed lines: how many went off in one full run of the check, and whether it passed
       reach: r.reach ? { tripped: r.reach.tripped.length, marked: r.reach.marked.length, refused: r.reach.refused, pass: r.reach.pass } : null,
     },
+    hints: r.hints ? { read: r.hints.read.length, found: r.hints.found.length } : null,
     witness: r.witness ? { runs: r.witness.runs, ok: r.witness.ok, failed: r.witness.failed, masked: r.witness.masked } : null,
     fromCache: r.cache?.hit === true,
     gaps: r.gaps,
@@ -80,6 +81,11 @@ export function githubAnnotations(r: GreenReport): string[] {
       const p = at(m.at);
       out.push(`::warning file=${prop(p.file)},line=${p.line},title=${prop("green: mutant survived")}::${msg(`changing this line (${m.op}) left ${r.check?.label ?? "the check"} green`)}`);
     }
+  }
+  // hints are warnings at any verdict: they say where a failure can be hidden, and the canary says whether it was
+  for (const h of r.hints?.found ?? []) {
+    const loc = h.file ? `file=${prop(h.file)},${h.line ? `line=${h.line},` : ""}` : "";
+    out.push(`::warning ${loc}title=${prop(`green: ${h.kind}`)}::${msg(h.why)}`);
   }
   return out;
 }

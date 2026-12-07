@@ -191,7 +191,7 @@ describe("green check resolution", () => {
       throw new Error("not asked");
     };
     const c = await explainMissing(d, resolveCheck(d, "", undefined), ["test/a.test.js"], never, null);
-    expect(c).toEqual({ step: { what: "package.json", result: "roots src" }, notes: ["it is outside the jest roots in package.json"] });
+    expect(c).toEqual({ step: { what: "package.json", result: "roots src" }, notes: ["it is outside the jest roots in package.json"], via: "files" });
     expect((await explainMissing(d, resolveCheck(d, "", undefined), ["src/deep/a.test.js"], never, null)).notes).toEqual([]);
   });
 

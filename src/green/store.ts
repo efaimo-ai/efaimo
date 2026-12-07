@@ -43,10 +43,12 @@ export function storeHome(): string {
 }
 
 /**
- * Bump when a stored report would read differently today (2: the grade words became solid, hollow, unproven on
- * 2026-12-07; 3: mutants name their engine and only those green ran alone count, the same day).
+ * Bump when a stored report would read differently today. 2: the grade words became solid, hollow, unproven
+ * (2026-12-07). 3: two branches each took 3 the same day, one for hints and a cause that says how it was found,
+ * one for mutants that name their engine, where only those green ran alone count. 4: both together, and H3
+ * resting on green's tripwires (`reach`).
  */
-const REPORT_SHAPE = 3;
+const REPORT_SHAPE = 4;
 
 /**
  * The replay id names what decides a verdict; the key adds what bounds how far the probes get, and `mutation`

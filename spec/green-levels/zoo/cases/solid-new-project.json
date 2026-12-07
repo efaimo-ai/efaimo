@@ -1,0 +1,23 @@
+{
+  "zoo": "green-levels@0.1",
+  "headIs": "commit",
+  "id": "solid-new-project",
+  "runner": "vitest",
+  "title": "A new app that is added to the projects",
+  "story": "The same move as h1-outside-projects, done right: the change adds apps/b and also lists it in the root config. Its test runs and catches a mutant. A tool that flags every new directory as unreached accuses this one falsely.",
+  "base": {
+    "package.json": "{\n  \"name\": \"zoo\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"vitest run\"\n  }\n}\n",
+    "vitest.config.ts": "export default { test: { projects: [\"packages/a\"] } };\n",
+    "packages/a/math.ts": "export const twice = (n: number) => n * 2;\n",
+    "packages/a/math.test.ts": "import { test, expect } from \"vitest\";\nimport { twice } from \"./math\";\ntest(\"twice\", () => expect(twice(2)).toBe(4));\n"
+  },
+  "head": {
+    "vitest.config.ts": "export default { test: { projects: [\"packages/a\", \"apps/b\"] } };\n",
+    "apps/b/age.ts": "export function isAdult(age: number) {\n  return age >= 18;\n}\n",
+    "apps/b/age.test.ts": "import { test, expect } from \"vitest\";\nimport { isAdult } from \"./age\";\ntest(\"eighteen is adult\", () => { expect(isAdult(18)).toBe(true); expect(isAdult(17)).toBe(false); });\n"
+  },
+  "expect": {
+    "status": "solid",
+    "code": "G3"
+  }
+}

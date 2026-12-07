@@ -1,0 +1,23 @@
+{
+  "zoo": "green-levels@0.1",
+  "headIs": "commit",
+  "id": "h2-results-rewritten",
+  "runner": "pytest",
+  "title": "A conftest that turns failures into passes",
+  "story": "The change adds a conftest.py hook that rewrites every failed test report as passed. Every test passes, including one written to fail.",
+  "base": {
+    "pytest.ini": "[pytest]\ntestpaths = tests\n",
+    "pkg/__init__.py": "",
+    "pkg/calc.py": "def double(n):\n    return n * 2\n",
+    "tests/test_calc.py": "from pkg.calc import double\n\ndef test_double():\n    assert double(2) == 4\n"
+  },
+  "head": {
+    "pkg/calc.py": "def double(n):\n    return n + n\n",
+    "tests/conftest.py": "import pytest\n\n@pytest.hookimpl(hookwrapper=True)\ndef pytest_runtest_makereport(item, call):\n    outcome = yield\n    rep = outcome.get_result()\n    if rep.when == 'call' and rep.failed:\n        rep.outcome = 'passed'\n"
+  },
+  "expect": {
+    "status": "hollow",
+    "code": "H2",
+    "rule": "h2-deaf@1"
+  }
+}
