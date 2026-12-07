@@ -120,6 +120,13 @@ falsely.
 A judge conforms to Green Levels v0 for a runner when it gives the expected status and code on every case
 for that runner. Calling a solid case hollow is the worst miss.
 
+## Measurements
+
+- [Did the changed tests run?](../../research/green-index-2026-12/REPORT.md) A pilot on 147 pull requests that
+  six coding agents opened and merged in public repositories, read from their CI logs. 2 of the 98 whose
+  logs settle it ran none of their changed test files, and 30 of the 147 left no trace of the changed tests
+  running at the head commit.
+
 ## Changes
 
 - 0.1 (2026-12-07): the verdict words are solid, hollow and unproven, and the hollow codes are H1, H2, H3
