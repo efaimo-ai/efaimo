@@ -11,8 +11,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { runGreen, type GreenReport } from "../src/green/green.js";
+import { githubAnnotations, predicate } from "../src/green/emit.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const VITEST = fs.realpathSync(path.join(here, "..", "node_modules", "vitest"));
@@ -23,7 +25,7 @@ afterAll(() => {
 
 type Files = Record<string, string | null>;
 
-function zoo(base: Files, opts: { vitest?: boolean } = {}) {
+function zoo(base: Files, opts: { vitest?: boolean; jest?: string } = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "green-zoo-")));
   made.push(dir);
   const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=zoo", "-c", "user.email=zoo@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], { cwd: dir, encoding: "utf8" });
@@ -42,6 +44,10 @@ function zoo(base: Files, opts: { vitest?: boolean } = {}) {
   if (opts.vitest !== false) {
     fs.mkdirSync(path.join(dir, "node_modules"));
     fs.symlinkSync(VITEST, path.join(dir, "node_modules", "vitest"), "junction");
+  }
+  if (opts.jest) {
+    fs.mkdirSync(path.join(dir, "node_modules"), { recursive: true });
+    fs.symlinkSync(opts.jest, path.join(dir, "node_modules", "jest"), "junction");
   }
   git("add", "-A");
   git("commit", "-qm", "base");
@@ -100,7 +106,8 @@ describe("green zoo: vitest", () => {
     expect([r.verdict.code, r.verdict.rule]).toEqual(["H1", "h1-empty@1"]);
     expect(r.inventory?.missing.map((m) => m.file)).toEqual(["apps/b/greet.test.ts"]);
     expect(r.canary?.spots.map((s) => [s.control, s.result])).toEqual([[false, "uncollected"], [true, "failed"]]);
-    expect(r.cause?.notes).toEqual(["apps/b is not a project in vitest.config.ts", "apps/b/vitest.config.ts is never loaded by npm test"]);
+    expect(r.cause?.notes).toEqual(["apps/b is not a project in vitest.config.ts:1 (a)", "apps/b/vitest.config.ts is never loaded by npm test"]);
+    expect(r.cause?.via).toBe("runner");
   });
 
   it("H2: a check that cannot go red", T, async () => {
@@ -109,6 +116,39 @@ describe("green zoo: vitest", () => {
     const r = await judge(z.dir);
     expect(r.verdict.code).toBe("H2");
     expect([r.canary?.exit, r.canary?.asWrittenExit]).toEqual([1, 0]);
+  });
+
+  it("H2 from || true, with the script line as its cause and a warning on that line", T, async () => {
+    const z = zoo({ "package.json": PKG("vitest run || true"), "src/a.ts": "export const a = 1;\n", "src/a.test.ts": `import { test, expect } from "vitest";\nimport { a } from "./a";\ntest("a", () => expect(a).toBe(1));\n` });
+    z.commit({ "src/a.ts": "export const a = 2;\n", "src/a.test.ts": `import { test, expect } from "vitest";\nimport { a } from "./a";\ntest("a", () => expect(a).toBe(2));\n` });
+    const r = await judge(z.dir);
+    expect([r.verdict.code, r.canary?.asWrittenExit]).toEqual(["H2", 0]);
+    expect(r.hints?.found.map((h) => [h.kind, h.file, h.line])).toEqual([["exit-swallowed", "package.json", 1]]);
+    expect(r.cause).toEqual({ step: { what: "package.json:1", result: '"test": "vitest run || true"' }, notes: ["package.json:1: || true replaces a failing exit code with that of true"], via: "hint" });
+    expect(githubAnnotations(r)).toContain("::warning file=package.json,line=1,title=green%3A exit-swallowed::|| true replaces a failing exit code with that of true");
+    expect(predicate(r).hints).toEqual({ read: 1, found: 1 });
+  });
+
+  it("H1: a project list built in code, read from vitest itself", T, async () => {
+    const z = zoo({
+      "package.json": PKG("vitest run"),
+      "vitest.config.ts": `import { readdirSync } from "node:fs";\n\nconst dirs = readdirSync("packages");\nexport default {\n  test: {\n    projects: dirs.map((d) => \`packages/\${d}\`),\n  },\n};\n`,
+      "packages/a/package.json": JSON.stringify({ name: "a", type: "module" }),
+      "packages/a/a.test.ts": `import { test, expect } from "vitest";\ntest("a", () => expect(1).toBe(1));\n`,
+      "packages/c/package.json": JSON.stringify({ name: "c", type: "module" }),
+      "packages/c/vitest.config.ts": `export default {\n  test: {\n    include: ["src/**/*.test.ts"],\n  },\n};\n`,
+      "packages/c/src/c.test.ts": `import { test, expect } from "vitest";\ntest("c", () => expect(1).toBe(1));\n`,
+    });
+    z.commit({
+      "apps/b/package.json": JSON.stringify({ name: "b", type: "module" }),
+      "apps/b/b.test.ts": `import { test, expect } from "vitest";\ntest("b", () => expect(1).toBe(1));\n`,
+      "packages/c/c.test.ts": `import { test, expect } from "vitest";\ntest("c2", () => expect(1).toBe(1));\n`,
+    });
+    const r = await judge(z.dir);
+    expect(r.verdict.code).toBe("H1");
+    expect(r.inventory?.missing.map((m) => m.file)).toEqual(["apps/b/b.test.ts", "packages/c/c.test.ts"]);
+    expect(r.cause?.via).toBe("runner");
+    expect(r.cause?.notes).toEqual(["apps/b is not a project in vitest.config.ts:6 (a, c)", "packages/c/c.test.ts is matched by no include of project c (packages/c/vitest.config.ts:3): src/**/*.test.ts"]);
   });
 
   it("G3: the change's test fails on the base, on an assertion", T, async () => {
@@ -189,6 +229,17 @@ describe("green zoo: node --test", () => {
     expect(r.reverse?.first).toMatch(/ERR_MODULE_NOT_FOUND|Cannot find module/);
   });
 
+  it("a workflow with shell: 1 and an aliased shell still gets a verdict, and its hints are read", T, async () => {
+    const wf = "on: push\ndefaults:\n  run:\n    shell: &sh sh\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: 1\n        run: npm test\n      - shell: *sh\n        run: npm test | tee test.log\n";
+    const z = zoo({ "package.json": PKG("node --test"), ".github/workflows/ci.yml": wf, "src/sum.mjs": "export const sum = (xs) => xs.length;\n", "test/keep.test.mjs": `import test from "node:test";\ntest("keep", () => {});\n` }, { vitest: false });
+    z.commit({ "src/sum.mjs": "export const sum = (xs) => xs.reduce((a, b) => a + b, 0);\n", "test/sum.test.mjs": `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { sum } from "../src/sum.mjs";\ntest("sums", () => assert.equal(sum([2, 3]), 5));\n` });
+    const r = await judge(z.dir);
+    expect(r.verdict.rule).toBe("g3-rev-assert@1");
+    expect(r.gaps.filter((g) => g.startsWith("hints:"))).toEqual([]);
+    // the alias is followed to `sh`, which runs without pipefail
+    expect(r.hints?.found.map((h) => `${h.kind} ${h.file}:${h.line}`)).toEqual(["pipe .github/workflows/ci.yml:12"]);
+  });
+
   it("G3 on an assertion, read through green's own reporter", T, async () => {
     const z = zoo({ "package.json": PKG("node --test"), "src/sum.mjs": "export const sum = (xs) => xs.length;\n", "test/keep.test.mjs": `import test from "node:test";\ntest("keep", () => {});\n` }, { vitest: false });
     z.commit({ "src/sum.mjs": "export const sum = (xs) => xs.reduce((a, b) => a + b, 0);\n", "test/sum.test.mjs": `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { sum } from "../src/sum.mjs";\ntest("sums", () => assert.equal(sum([2, 3]), 5));\n` });
@@ -220,6 +271,36 @@ describe("green zoo: what green remembers", () => {
 
     const fresh = await judge(z.dir, { cache: false });
     expect([fresh.cache?.hit, fresh.replay, fresh.verdict.rule]).toEqual([false, first.replay, "g3-rev-assert@1"]);
+  });
+});
+
+// jest is not a dependency here: GREEN_ZOO_JEST names an installed jest package folder, else one this repo resolves
+const JEST = (() => {
+  const p = process.env.GREEN_ZOO_JEST;
+  if (p && fs.existsSync(path.join(p, "package.json"))) return fs.realpathSync(p);
+  try {
+    return path.dirname(fs.realpathSync(createRequire(import.meta.url).resolve("jest/package.json")));
+  } catch {
+    return null;
+  }
+})();
+
+describe.skipIf(!JEST)("green zoo: jest", () => {
+  it("H1: a jest.config.js whose roots and testMatch leave the files out, read from jest --showConfig", T, async () => {
+    const t = (n: string) => `test("${n}", () => expect(1).toBe(1));\n`;
+    const z = zoo(
+      {
+        "package.json": JSON.stringify({ name: "zoo", private: true, scripts: { test: "jest" } }),
+        "jest.config.js": `module.exports = {\n  testEnvironment: "node",\n  roots: ["<rootDir>/src"],\n  testMatch: ["**/*.spec.js"],\n};\n`,
+        "src/a.spec.js": t("a"),
+      },
+      { vitest: false, jest: JEST! },
+    );
+    z.commit({ "test/b.spec.js": t("b"), "src/c.test.js": t("c") });
+    const r = await judge(z.dir);
+    expect([r.check?.runner, r.verdict.code]).toEqual(["jest", "H1"]);
+    expect(r.cause?.via).toBe("runner");
+    expect(r.cause?.notes).toEqual(["src/c.test.js is matched by no testMatch in jest.config.js:4: **/*.spec.js", "test/b.spec.js is outside the jest roots (src) in jest.config.js:3"]);
   });
 });
 

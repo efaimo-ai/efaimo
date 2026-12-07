@@ -43,8 +43,8 @@ export function storeHome(): string {
 }
 
 /** The replay id names what decides a verdict; the key adds what bounds how far the probes get. */
-/** Bump when a stored report would read differently today (2: the grade words became solid, hollow, unproven on 2026-12-07). */
-const REPORT_SHAPE = 2;
+/** Bump when a stored report would read differently today (2: the grade words became solid, hollow, unproven on 2026-12-07; 3: hints, and the cause says how it was found). */
+const REPORT_SHAPE = 3;
 
 export function cacheKey(replay: string, o: { engine: string; budgetMs: number; mutants: number; network: boolean }): string {
   const input = [REPORT_SHAPE, replay, o.engine, o.budgetMs, o.mutants, o.network, process.platform, process.versions.node];

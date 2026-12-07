@@ -35,6 +35,14 @@ export interface Check {
   /** the whole command as a shell runs it, scripts expanded */
   asWritten: string;
   pm: "npm" | "pnpm" | "yarn" | "bun";
+  /** the package.json scripts the check goes through, outermost first */
+  scripts: ScriptRef[];
+}
+
+export interface ScriptRef {
+  /** the package directory, posix, relative to the repository root */
+  dir: string;
+  name: string;
 }
 
 interface Seg {
@@ -102,7 +110,7 @@ export function words(seg: string): string[] {
 
 const PM = new Set(["npm", "pnpm", "yarn", "bun"]);
 
-function detectRunner(ws: string[]): RunnerStep | null {
+export function detectRunner(ws: string[]): RunnerStep | null {
   const env: Record<string, string> = {};
   let w = [...ws];
   for (;;) {
@@ -208,7 +216,7 @@ interface PmCall {
 }
 
 /** Reads `npm run x -w a`, `pnpm --filter a x`, `pnpm -r x`, `yarn workspace a x` and their plain forms. */
-function pmCall(w: string[], dir: string): PmCall | null {
+export function pmCall(w: string[], dir: string): PmCall | null {
   const pm = w[0]!;
   if (!PM.has(pm)) return null;
   if (pm === "yarn" && w[1] === "workspaces") return null;
@@ -261,37 +269,44 @@ function pick(root: string, sel: string): string[] {
   return dirs.filter((d) => re.test(readPkg(path.join(root, d))?.name ?? ""));
 }
 
+/** The packages whose script a call runs, with their scripts; null when no package is chosen or a chosen one lacks the script. */
+export function scriptTargets(root: string, call: PmCall): Array<{ dir: string; scripts: Record<string, string> }> | null {
+  const scriptsAt = (d: string) => readPkg(path.join(root, d))?.scripts;
+  const has = (d: string) => scriptsAt(d)?.[call.name] !== undefined;
+  let dirs: string[] | null;
+  if (call.where.kind === "here") dirs = has(call.where.dir) ? [call.where.dir] : null;
+  else if (call.where.kind === "all") dirs = workspaceDirs(root).filter(has);
+  else {
+    const picked = [...new Set(call.where.sel.flatMap((x) => pick(root, x)))];
+    dirs = picked.length && picked.every(has) ? picked : null;
+  }
+  return dirs?.length ? dirs.map((dir) => ({ dir, scripts: scriptsAt(dir)! })) : null;
+}
+
 /**
  * Inlines `npm run x`, `pnpm x` and friends with the scripts they name, so a
  * check written as `npm run build && npm run unit` is seen down to its runner,
  * including a script that hands the test to workspace packages.
  */
-function expand(script: string, root: string, dir: string, depth: number, seen: Set<string>): Seg[] {
+function expand(script: string, root: string, dir: string, depth: number, seen: Set<string>, trail: ScriptRef[]): Seg[] {
   const out: Seg[] = [];
   for (const seg of splitScript(script)) {
     const call = pmCall(words(seg.text), dir);
-    let targets: string[] | null = null;
-    if (call && depth < 6) {
-      const has = (d: string) => readPkg(path.join(root, d))?.scripts?.[call.name] !== undefined;
-      if (call.where.kind === "here") targets = has(call.where.dir) ? [call.where.dir] : null;
-      else if (call.where.kind === "all") targets = workspaceDirs(root).filter(has);
-      else {
-        const picked = [...new Set(call.where.sel.flatMap((x) => pick(root, x)))];
-        targets = picked.length && picked.every(has) ? picked : null;
-      }
-      // a script that names itself (or a cycle) is left as written
-      if (targets?.some((d) => seen.has(`${d}:${call.name}`))) targets = null;
-    }
-    if (!call || !targets?.length) {
+    let targets = call && depth < 6 ? scriptTargets(root, call) : null;
+    // a script that names itself (or a cycle) is left as written
+    if (targets?.some((t) => seen.has(`${t.dir}:${call!.name}`))) targets = null;
+    if (!call || !targets) {
       out.push({ ...seg, dir });
       continue;
     }
     const parts: Seg[] = [];
-    for (const d of targets) {
-      const scripts = readPkg(path.join(root, d))!.scripts!;
+    for (const { dir: d, scripts } of targets) {
       // npm runs pre<name> and post<name> around any script it runs; pnpm and yarn do not by default
-      const text = (call.pm === "npm" ? [scripts[`pre${call.name}`], scripts[call.name], scripts[`post${call.name}`]] : [scripts[call.name]]).filter((x): x is string => !!x).join(" && ");
-      const inner = expand(text, root, d, depth + 1, new Set([...seen, `${d}:${call.name}`]));
+      const names = (call.pm === "npm" ? [`pre${call.name}`, call.name, `post${call.name}`] : [call.name]).filter((n) => scripts[n]);
+      const text = names.map((n) => scripts[n]).join(" && ");
+      const at = trail.length;
+      const inner = expand(text, root, d, depth + 1, new Set([...seen, `${d}:${call.name}`]), trail);
+      trail.splice(at, 0, ...names.map((name) => ({ dir: d, name })));
       if (call.extra.length) inner[inner.length - 1]!.text += " " + call.extra.map((x) => (/\s/.test(x) ? JSON.stringify(x) : x)).join(" ");
       inner[inner.length - 1]!.op = "&&";
       parts.push(...inner);
@@ -302,7 +317,7 @@ function expand(script: string, root: string, dir: string, depth: number, seen: 
   return out;
 }
 
-function fromSegs(segs: Seg[], base: Omit<Check, "steps" | "runner" | "runnerDir" | "wrapped" | "asWritten">): Check {
+function fromSegs(segs: Seg[], base: Omit<Check, "steps" | "runner" | "runnerDir" | "wrapped" | "asWritten" | "scripts">, scripts: ScriptRef[]): Check {
   const at = (s: Seg) => (s.dir && s.dir !== base.dir ? `(in ${s.dir}) ` : "");
   const asWritten = segs.map((s) => at(s) + s.text + (s.op ? ` ${s.op} ` : "")).join("");
   const found = segs.map((s) => detectRunner(words(s.text)));
@@ -310,13 +325,13 @@ function fromSegs(segs: Seg[], base: Omit<Check, "steps" | "runner" | "runnerDir
   found.forEach((r, i) => {
     if (r) last = i;
   });
-  if (last < 0) return { ...base, steps: [], runner: null, runnerDir: base.dir, wrapped: false, asWritten };
+  if (last < 0) return { ...base, steps: [], runner: null, runnerDir: base.dir, wrapped: false, asWritten, scripts };
   const steps: Step[] = segs
     .slice(0, last + 1)
     .map((s, i) => (found[i] ? { kind: "runner", step: found[i]!, dir: s.dir ?? base.dir } : { kind: "shell", text: s.text, must: s.op === "&&", dir: s.dir ?? base.dir }));
   const ids = new Set(found.flatMap((r) => (r ? [r.runner] : [])));
   if (ids.size > 1) throw new GreenError(`this check runs ${[...ids].join(" and ")}; pass --cmd with the part to judge`);
-  return { ...base, steps, runner: found[last]!, runnerDir: segs[last]!.dir ?? base.dir, wrapped: segs.some((s) => s.op !== null && s.op !== "&&"), asWritten };
+  return { ...base, steps, runner: found[last]!, runnerDir: segs[last]!.dir ?? base.dir, wrapped: segs.some((s) => s.op !== null && s.op !== "&&"), asWritten, scripts };
 }
 
 const PYTEST_CONFIG: Array<[string, RegExp]> = [
@@ -341,11 +356,13 @@ export function resolveCheck(root: string, rel: string, cmd: string | undefined)
   }
   const pkg = readPkg(path.join(root, dir));
   if (cmd !== undefined) {
-    return fromSegs(expand(cmd, root, dir, 0, new Set()), { label: cmd, script: cmd, dir, pm });
+    const trail: ScriptRef[] = [];
+    return fromSegs(expand(cmd, root, dir, 0, new Set(), trail), { label: cmd, script: cmd, dir, pm }, trail);
   }
   const script = pkg?.scripts?.test;
   if (script !== undefined) {
-    const check = fromSegs(expand(`${pm} test`, root, dir, 0, new Set()), { label: `${pm} test`, script, dir, pm });
+    const trail: ScriptRef[] = [];
+    const check = fromSegs(expand(`${pm} test`, root, dir, 0, new Set(), trail), { label: `${pm} test`, script, dir, pm }, trail);
     if (!check.runner && /no test specified/.test(script)) throw new GreenError(`${dir || "the root"} package.json has npm's placeholder test script; pass --cmd`);
     return check;
   }
@@ -358,7 +375,7 @@ export function resolveCheck(root: string, rel: string, cmd: string | undefined)
   });
   if (py || fs.existsSync(path.join(root, dir, "conftest.py"))) {
     const runner: RunnerStep = { runner: "pytest", args: [], env: {} };
-    return { label: "pytest", script: "pytest", dir, runnerDir: dir, steps: [{ kind: "runner", step: runner, dir }], runner, wrapped: false, asWritten: "pytest", pm };
+    return { label: "pytest", script: "pytest", dir, runnerDir: dir, steps: [{ kind: "runner", step: runner, dir }], runner, wrapped: false, asWritten: "pytest", pm, scripts: [] };
   }
   throw new GreenError(`no test check found in ${dir || "the repository root"}: no test script in package.json and no pytest configuration. Pass --cmd "<the command CI runs>"`);
 }
