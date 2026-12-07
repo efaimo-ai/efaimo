@@ -286,7 +286,7 @@ describe("GitHub output and the predicate", () => {
   it("puts a warning on each changed line whose tripwire stayed silent, and the predicate counts only what green ran", () => {
     const row = (at: string, reported: "unreached" | "other", result?: string) => ({ at, op: "EqualityOperator", reported, ...(result ? { result } : {}) });
     const r = report({
-      verdict: { status: "hollow", code: "H3", rule: "h3-unreached@1", level: 2, reason: "no test reaches the changed lines src/label.ts:2-4" },
+      verdict: { status: "hollow", code: "H3", rule: "h3-unreached@1", level: 2, reason: "no test was seen running the changed lines src/label.ts:2-4" },
       mutate: {
         engine: { name: "StrykerJS", version: "10.1.1", inferred: false },
         eligible: 3,
@@ -297,8 +297,8 @@ describe("GitHub output and the predicate", () => {
       },
       reach: { tripped: ["src/label.ts:2", "src/label.ts:3", "src/label.ts:4"], marked: [], refused: 1, pass: true, control: true, confirmed: true, ms: 900 },
     });
-    const warn = (line: number) => `::warning file=src/label.ts,line=${line},title=green%3A no test reaches this line::green's tripwire on this changed line did not go off in a full run of npm test`;
-    expect(githubAnnotations(r)).toEqual(["::error title=green%3A hollow::no test reaches the changed lines src/label.ts:2-4", warn(2), warn(3), warn(4)]);
+    const warn = (line: number) => `::warning file=src/label.ts,line=${line},title=green%3A no test was seen running this line::green's tripwire on this changed line did not go off in a full run of npm test`;
+    expect(githubAnnotations(r)).toEqual(["::error title=green%3A hollow::no test was seen running the changed lines src/label.ts:2-4", warn(2), warn(3), warn(4)]);
     expect(predicate(r).probes.mutants).toEqual({ engine: { name: "StrykerJS", version: "10.1.1", inferred: false }, eligible: 3, placed: 5, ran: 3, killed: 0, survived: 3, sane: true });
     expect(predicate(r).probes.reach).toEqual({ tripped: 3, marked: 0, refused: 1, pass: true, control: true, confirmed: true });
   });

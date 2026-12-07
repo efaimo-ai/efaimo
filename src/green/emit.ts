@@ -74,7 +74,7 @@ export function githubAnnotations(r: GreenReport): string[] {
   if (r.verdict.code === "H3" && r.reach) {
     for (const spot of r.reach.tripped) {
       const p = at(spot);
-      out.push(`::warning file=${prop(p.file)},line=${p.line},title=${prop("green: no test reaches this line")}::${msg(`green's tripwire on this changed line did not go off in a full run of ${r.check?.label ?? "the check"}`)}`);
+      out.push(`::warning file=${prop(p.file)},line=${p.line},title=${prop("green: no test was seen running this line")}::${msg(`green's tripwire on this changed line did not go off in a full run of ${r.check?.label ?? "the check"}`)}`);
     }
   } else if ((s === "hollow" || s === "unproven") && r.mutate) {
     for (const m of r.mutate.ran.filter((x) => x.result === "survived")) {

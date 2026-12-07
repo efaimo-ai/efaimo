@@ -356,7 +356,7 @@ function reasonFor(v: Verdict, r: GreenReport): string {
       return r.canary!.spots.some((s) => s.result === "passed") ? `${label} reported a planted failing test as passing` : `a planted failing test did not turn ${label} red`;
     case "H3": {
       const w = r.reach!;
-      return `no test reaches the changed lines ${spans(w.tripped).slice(0, 3).join(", ")}: none of the ${w.tripped.length} tripwires green put on them went off in a full run of ${label}, and ${label} still passed with each of those lines throwing`;
+      return `no test was seen running the changed lines ${spans(w.tripped).slice(0, 3).join(", ")}: none of the ${w.tripped.length} tripwires green put on them went off in a full run of ${label}, and ${label} still passed with each of those lines throwing`;
     }
     case "H4":
       return `the change's tests also pass on the base, and all ${r.mutate!.ran.filter((m) => m.result === "survived").length} mutants on its changed lines survived`;

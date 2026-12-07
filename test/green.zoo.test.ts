@@ -274,7 +274,7 @@ describe("green zoo: vitest", () => {
     const r = await judge(z.dir);
     expect([r.verdict.status, r.verdict.code, r.verdict.rule], r.verdict.reason).toEqual(["hollow", "H3", "h3-unreached@1"]);
     expect(r.reach).toMatchObject({ tripped: ["src/label.ts:1", "src/label.ts:2", "src/label.ts:3", "src/label.ts:4"], marked: [], refused: 0, pass: true, control: true, confirmed: true });
-    expect(r.verdict.reason).toBe("no test reaches the changed lines src/label.ts:1-4: none of the 4 tripwires green put on them went off in a full run of npm test, and npm test still passed with each of those lines throwing");
+    expect(r.verdict.reason).toBe("no test was seen running the changed lines src/label.ts:1-4: none of the 4 tripwires green put on them went off in a full run of npm test, and npm test still passed with each of those lines throwing");
     // line 1 holds no operator, so it takes a tripwire and no mutant
     expect(r.mutate?.ran.map((m) => [m.at, m.result])).toEqual([2, 3, 4].map((n) => [`src/label.ts:${n}`, "survived"]));
   });
