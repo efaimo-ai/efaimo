@@ -1,0 +1,22 @@
+{
+  "zoo": "green-levels@0.1",
+  "headIs": "commit",
+  "id": "h2-exit-swallowed",
+  "runner": "vitest",
+  "title": "A test script that cannot exit red",
+  "story": "The script is vitest run || exit 0. A failing test prints a failure and the script still exits 0, so CI shows green whatever the tests say.",
+  "base": {
+    "package.json": "{\n  \"name\": \"zoo\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"vitest run || exit 0\"\n  }\n}\n",
+    "src/a.ts": "export const a = 1;\n",
+    "src/a.test.ts": "import { test, expect } from \"vitest\";\nimport { a } from \"./a\";\ntest(\"a\", () => expect(a).toBe(1));\n"
+  },
+  "head": {
+    "src/a.ts": "export const a = 2;\n",
+    "src/a.test.ts": "import { test, expect } from \"vitest\";\nimport { a } from \"./a\";\ntest(\"a\", () => expect(a).toBe(2));\n"
+  },
+  "expect": {
+    "status": "hollow",
+    "code": "H2",
+    "rule": "h2-deaf@1"
+  }
+}

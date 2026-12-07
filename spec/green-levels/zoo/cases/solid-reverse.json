@@ -1,0 +1,22 @@
+{
+  "zoo": "green-levels@0.1",
+  "headIs": "commit",
+  "id": "solid-reverse",
+  "runner": "vitest",
+  "title": "A fix with a test that fails on the old code",
+  "story": "add() subtracted. The change fixes it and adds a test. Run against the old add(), that test fails on its assertion.",
+  "base": {
+    "package.json": "{\n  \"name\": \"zoo\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"vitest run\"\n  }\n}\n",
+    "src/add.ts": "export const add = (a: number, b: number) => a - b;\n",
+    "src/other.test.ts": "import { test, expect } from \"vitest\";\ntest(\"other\", () => expect(1).toBe(1));\n"
+  },
+  "head": {
+    "src/add.ts": "export const add = (a: number, b: number) => a + b;\n",
+    "src/add.test.ts": "import { test, expect } from \"vitest\";\nimport { add } from \"./add\";\ntest(\"adds\", () => expect(add(2, 3)).toBe(5));\n"
+  },
+  "expect": {
+    "status": "solid",
+    "code": "G3",
+    "rule": "g3-rev-assert@1"
+  }
+}

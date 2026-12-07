@@ -1,0 +1,20 @@
+{
+  "zoo": "green-levels@0.1",
+  "headIs": "commit",
+  "id": "unproven-one-line",
+  "runner": "vitest",
+  "title": "A one-line change the old test does not pin",
+  "story": "The cap moves from 10 to 20 and no test changes. The old test still passes and cannot tell. One surviving mutant is too little to call the change unguarded, and nothing showed the tests guard it either.",
+  "base": {
+    "package.json": "{\n  \"name\": \"zoo\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"vitest run\"\n  }\n}\n",
+    "src/cap.ts": "export function cap(n: number) {\n  if (n > 10) return 10;\n  return n;\n}\n",
+    "src/cap.test.ts": "import { test, expect } from \"vitest\";\nimport { cap } from \"./cap\";\ntest(\"small numbers pass through\", () => expect(cap(3)).toBe(3));\n"
+  },
+  "head": {
+    "src/cap.ts": "export function cap(n: number) {\n  if (n > 20) return 20;\n  return n;\n}\n"
+  },
+  "expect": {
+    "status": "unproven",
+    "code": "G2"
+  }
+}

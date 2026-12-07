@@ -1,0 +1,21 @@
+{
+  "zoo": "green-levels@0.1",
+  "headIs": "working tree",
+  "id": "solid-mutant",
+  "runner": "vitest",
+  "title": "A new module, judged from uncommitted work",
+  "story": "The change is a new module and its test, not yet committed. The test cannot load against the old tree, so the old-code probe says nothing; a mutant of the new comparison makes the test fail.",
+  "base": {
+    "package.json": "{\n  \"name\": \"zoo\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"vitest run\"\n  }\n}\n",
+    "src/keep.test.ts": "import { test, expect } from \"vitest\";\ntest(\"keep\", () => expect(1).toBe(1));\n"
+  },
+  "head": {
+    "src/clamp.ts": "export function clamp(n: number) {\n  if (n > 10) return 0;\n  return n;\n}\n",
+    "src/clamp.test.ts": "import { test, expect } from \"vitest\";\nimport { clamp } from \"./clamp\";\ntest(\"clamps\", () => { expect(clamp(11)).toBe(0); expect(clamp(10)).toBe(10); });\n"
+  },
+  "expect": {
+    "status": "solid",
+    "code": "G3",
+    "rule": "g3-mutant-killed@1"
+  }
+}

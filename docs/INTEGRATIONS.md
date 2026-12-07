@@ -65,6 +65,32 @@ Post the grade on the PR with `--md` (pipe into any comment action):
 - run: npx efaimo check --skill ./skills --md >> "$GITHUB_STEP_SUMMARY"
 ```
 
+### Judge a pull request's green (unreleased)
+
+> `efaimo green` lands in 0.7.0; the published package does not have it yet.
+
+The check goes in `target` as one argument. Fetch the whole history, so green
+can find the merge base with the default branch:
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+- uses: efaimo-ai/efaimo@v0
+  with:
+    command: green --budget 1200 --predicate green-predicate.json --cmd
+    target: npm test
+```
+
+A hollow green fails the step (exit 1); red or unjudged exits 2. Inside Actions
+the verdict also lands as check annotations on the changed lines and as a step
+summary. `green-predicate.json` is ready for `actions/attest` with
+`predicate-type: https://efaimo.com/green/v0`.
+
+The same judge runs inside Claude Code as a plugin, which pins the CLI version
+it ships with: `/plugin install efaimo-green --marketplace efaimo-ai/efaimo`,
+then `/efaimo-green:green` before reporting a change as done.
+
 ## CI: GitLab
 
 ```yaml
