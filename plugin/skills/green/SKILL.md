@@ -33,16 +33,16 @@ would run the tests yourself.
 
 | verdict | meaning | what to do |
 |---|---|---|
-| G3 load-bearing | the check failed because of the change, on purpose | report it with the reason and the replay id |
-| D1 decorative | changed test files never ran, or the check ran 0 tests | fix the config that leaves them out; do not say the tests pass |
-| D2 decorative | a planted failing test did not turn the check red | fix what swallows the failure (a pipe, `continue-on-error`, a retry) |
-| D4 decorative | the tests also pass on the base and every mutant survived | write an assertion that fails without the change |
-| G2 open | the check ran and can fail, but nothing made it fail yet | say the change is untested by the check, or pin it with a test |
+| solid | the check failed because of the change, on purpose | report it with the reason and the replay id |
+| hollow | changed test files never ran, or the check ran 0 tests | fix the config that leaves them out; do not say the tests pass |
+| hollow | a planted failing test did not turn the check red | fix what swallows the failure (a pipe, `continue-on-error`, a retry) |
+| hollow | the tests also pass on the base and every mutant survived | write an assertion that fails without the change |
+| unproven | the check ran and can fail, but nothing made it fail yet | say the change is untested by the check, or pin it with a test |
 | red | the check fails | fix the failure first |
-| nothing to bear | only documentation, pictures or comments changed | nothing to judge |
+| nothing to check | only documentation, pictures or comments changed | nothing to judge |
 | unjudged | green could not run or read the check | report the reason line as written |
 
-Exit codes: 0 no decorative green, 1 a decorative green, 2 red or unjudged.
+Exit codes: 0 no hollow green, 1 a hollow green, 2 red or unjudged.
 
 Quote the verdict line and its replay id when you report. Do not edit a test
 or a check only to change the verdict: the verdict describes the tests, and the

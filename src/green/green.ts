@@ -297,14 +297,14 @@ function reasonFor(v: Verdict, r: GreenReport): string {
   const label = r.check?.label ?? "the check";
   const inv = r.inventory;
   switch (v.code) {
-    case "D1":
+    case "H1":
       if (r.run && r.run.passed === 0) return `${label} passed with 0 tests`;
       return inv!.missing.length === inv!.changed.length
         ? `${label} passed, but none of its ${plural(inv!.changed.length, "changed test file")} ran`
         : `${label} passed, but ${inv!.missing.length} of its ${inv!.changed.length} changed test files never ran`;
-    case "D2":
+    case "H2":
       return r.canary!.spots.some((s) => s.result === "passed") ? `${label} reported a planted failing test as passing` : `a planted failing test did not turn ${label} red`;
-    case "D4":
+    case "H4":
       return `the change's tests also pass on the base, and all ${r.mutate!.ran.filter((m) => m.result === "survived").length} mutants on its changed lines survived`;
     case "G3":
       if (v.rule?.startsWith("g3-rev")) return `the change's tests fail on the base, on an assertion, twice, and pass on the change`;
@@ -315,7 +315,7 @@ function reasonFor(v: Verdict, r: GreenReport): string {
     default:
       break;
   }
-  if (v.status === "nothing to bear") return "only documentation, pictures or comments changed";
+  if (v.status === "nothing to check") return "only documentation, pictures or comments changed";
   if (v.status === "red") return r.run?.failedStep ? `${r.run.failedStep} failed before the tests ran` : `${label} fails (${plural(r.run?.failed ?? 0, "failed test")}); green judges greens`;
   if (v.status === "unjudged") return r.gaps[0] ?? "the check could not be judged";
   const why = !r.canary || !r.canary.spots.some((s) => s.result === "failed")
@@ -387,7 +387,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     );
   };
 
-  // nothing to bear: no test, support or configuration file changed, and every changed source line is a comment
+  // nothing to check: no test, support or configuration file changed, and every changed source line is a comment
   // configuration always can; a test, support or source file can unless every line it changed is a comment or blank
   let bearable = change.files.some((f) => f.kind === "config");
   const srcs = change.files.filter((f) => f.kind === "test" || f.kind === "support" || f.kind === "source");
@@ -548,7 +548,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
 
     const evidence: Evidence = { bearable: true, run: runEv, changedTests: tests.length, missing, canary, reverse: null, mutants: null };
     const pre = decide(evidence);
-    if (pre.status === "decorative" || canary.failed === 0) return finish(evidence, j);
+    if (pre.status === "hollow" || canary.failed === 0) return finish(evidence, j);
 
     // ---- reverse-apply: the change's tests (those that ran) on the base's code
     const ranTests = tests.filter((t) => ran(rep.files.get(t)));
@@ -571,7 +571,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
       evidence.reverse = { cls: c1.cls, stable };
       const words: Record<RevClass, string> = { assert: "failed on an assertion", load: "did not load", pass: "passed", runtime: "failed with an error", no_tests: "collected nothing", timeout: "timed out" };
       ui?.result(`${words[c1.cls]}${second ? (stable ? ", twice" : ", then differently") : ""} · ${secs(report.reverse.ms)}`, c1.cls === "assert" && stable ? undefined : "dim");
-      if (decide(evidence).status === "load-bearing") return finish(evidence, j);
+      if (decide(evidence).status === "solid") return finish(evidence, j);
     }
 
     // ---- mutation: one mutant per changed line that can hold behaviour, until the check catches one

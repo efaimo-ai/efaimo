@@ -17,9 +17,9 @@ const canary = { planted: 1, failed: 1, passed: 0, uncollected: 0, broken: 0, ex
 const ev = (e: Partial<Evidence>): Evidence => ({ bearable: true, run: ok, changedTests: 1, missing: [], canary, reverse: null, mutants: null, ...e });
 
 describe("green verdict rules", () => {
-  it("nothing to bear when the change cannot bear load", () => {
+  it("nothing to check when the change cannot bear load", () => {
     const v = decide(ev({ bearable: false }));
-    expect(v.status).toBe("nothing to bear");
+    expect(v.status).toBe("nothing to check");
     expect(exitCode(v)).toBe(0);
   });
 
@@ -29,16 +29,16 @@ describe("green verdict rules", () => {
     expect(exitCode(decide(ev({ run: { ...ok, exit: 1 } })))).toBe(2);
   });
 
-  it("D1: zero tests, or a changed test file the run never collected", () => {
-    expect(decide(ev({ run: { ...ok, passed: 0 } })).code).toBe("D1");
+  it("H1: zero tests, or a changed test file the run never collected", () => {
+    expect(decide(ev({ run: { ...ok, passed: 0 } })).code).toBe("H1");
     const v = decide(ev({ missing: ["a.test.ts"] }));
-    expect([v.code, v.rule, exitCode(v)]).toEqual(["D1", "d1-empty@1", 1]);
+    expect([v.code, v.rule, exitCode(v)]).toEqual(["H1", "h1-empty@1", 1]);
   });
 
-  it("D2: a failing canary that leaves the exit code at 0, or one reported as passing", () => {
-    expect(decide(ev({ canary: { ...canary, exit: 0 } })).code).toBe("D2");
-    expect(decide(ev({ canary: { ...canary, asWrittenExit: 0 } })).code).toBe("D2");
-    expect(decide(ev({ canary: { ...canary, failed: 0, passed: 1 } })).code).toBe("D2");
+  it("H2: a failing canary that leaves the exit code at 0, or one reported as passing", () => {
+    expect(decide(ev({ canary: { ...canary, exit: 0 } })).code).toBe("H2");
+    expect(decide(ev({ canary: { ...canary, asWrittenExit: 0 } })).code).toBe("H2");
+    expect(decide(ev({ canary: { ...canary, failed: 0, passed: 1 } })).code).toBe("H2");
   });
 
   it("G3 needs a caught canary and a stable red caused by the change", () => {
@@ -50,9 +50,9 @@ describe("green verdict rules", () => {
     expect(decide(ev({ mutants: { killed: 1, survived: 0, other: 0, sane: false } })).code).toBe("G2");
   });
 
-  it("D4 only when the tests pass on the base and three or more mutants all survive", () => {
+  it("H4 only when the tests pass on the base and three or more mutants all survive", () => {
     const pass = { cls: "pass" as const, stable: true };
-    expect(decide(ev({ reverse: pass, mutants: { killed: 0, survived: 3, other: 0, sane: true } })).code).toBe("D4");
+    expect(decide(ev({ reverse: pass, mutants: { killed: 0, survived: 3, other: 0, sane: true } })).code).toBe("H4");
     expect(decide(ev({ reverse: pass, mutants: { killed: 0, survived: 2, other: 0, sane: true } })).code).toBe("G2");
     // a refactor whose tests pass on the base is not accused on that alone
     expect(decide(ev({ reverse: pass })).code).toBe("G2");

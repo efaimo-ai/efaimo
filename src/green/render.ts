@@ -89,8 +89,8 @@ export class PrettyUi implements GreenUi {
 
   verdict(r: GreenReport): void {
     const v = r.verdict;
-    const tag = v.code && v.code !== "G2" ? `${v.code} ${v.status}` : v.status === "open" ? "G2 open" : v.status;
-    const tone = v.status === "load-bearing" ? pc.green : v.status === "red" ? pc.red : v.status === "nothing to bear" ? pc.dim : pc.yellow;
+    const tag = v.status;
+    const tone = v.status === "solid" ? pc.green : v.status === "red" ? pc.red : v.status === "nothing to check" ? pc.dim : pc.yellow;
     const ind = this.narrow ? 2 : tag.length + 2;
     const width = this.cols - ind;
     const [first, ...more] = wrap(v.reason, this.narrow ? this.cols - tag.length - 2 : width);
@@ -100,14 +100,14 @@ export class PrettyUi implements GreenUi {
     if (restText) for (const l of wrap(restText, width)) this.write(lead + l + "\n");
     const detail: string[] = [];
     const notes: string[] = [];
-    if (v.code === "D1" && r.inventory) {
+    if (v.code === "H1" && r.inventory) {
       const w = Math.max(...r.inventory.missing.map((m) => m.file.length));
       for (const m of r.inventory.missing) {
         const line = pad(m.file, w + 2) + plural(m.tests, "test");
         detail.push(line.length <= width ? m.file + " ".repeat(w + 2 - m.file.length) + this.dim(plural(m.tests, "test")) : m.file);
       }
       notes.push(...(r.cause?.notes ?? []));
-    } else if (v.code === "D2" && r.canary) {
+    } else if (v.code === "H2" && r.canary) {
       for (const s of r.canary.spots) notes.push(`${s.file}: ${s.result === "failed" ? "failed" : s.result === "passed" ? "reported as passing" : s.result}`);
       notes.push(`exit ${r.canary.asWrittenExit ?? r.canary.exit} with a failing test in the run`);
     } else if (v.code === "G3" && v.rule?.startsWith("g3-rev") && r.reverse?.first) {
@@ -117,10 +117,10 @@ export class PrettyUi implements GreenUi {
     }
     for (const d of detail) this.write(lead + d + "\n");
     for (const n of [...notes, ...r.gaps.slice(0, 3)]) for (const l of wrap(n, width)) this.write(lead + this.dim(l) + "\n");
-    const judged = v.status === "load-bearing" || v.status === "decorative" || v.status === "open";
-    const leadText = judged ? `${v.status === "load-bearing" ? 1 : 0} of 1 greens bear load` : tag;
+    const judged = v.status === "solid" || v.status === "hollow" || v.status === "unproven";
+    const leadText = judged ? `${v.status === "solid" ? 1 : 0} of 1 greens bear load` : tag;
     const tail = [judged ? tag : "", `replay ${r.replay.slice(0, 6)}`, secs(r.ms)].filter(Boolean).join(" · ");
-    const painted = v.status === "load-bearing" ? this.paint(pc.green, leadText) : leadText;
+    const painted = v.status === "solid" ? this.paint(pc.green, leadText) : leadText;
     if (leadText.length + 3 + tail.length > this.cols) this.write("\n" + painted + "\n" + this.dim(tail) + "\n");
     else this.write("\n" + painted + this.dim(" · " + tail) + "\n");
   }

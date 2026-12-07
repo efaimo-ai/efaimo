@@ -1,7 +1,6 @@
 /**
  * Line mutation for JavaScript and TypeScript, ported from the 2026-12-03 probe
- * harness (records/research-2026-12-03-handback/probes/probe.mjs), where it ran
- * on 36 commits of five repositories. One mutant per changed line, on the first
+ * harness, where it ran on 36 commits of five repositories. One mutant per changed line, on the first
  * operator it finds; lines that cannot hold behaviour are skipped (the arid rule).
  */
 

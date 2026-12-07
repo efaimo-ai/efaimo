@@ -58,8 +58,8 @@ const failure = (e: unknown) => ({
 const GREEN_DESCRIPTION =
   "Judge whether the tests that pass on a code change bear load: runs the repository's own test check on the " +
   "change, then tries to make it fail on purpose (a planted failing test, the change's tests on the base's code, " +
-  "mutants on changed lines). Returns load-bearing (G3), decorative (D1 the changed tests never ran, D2 the check " +
-  "cannot fail, D4 nothing depends on the change), open (G2), red or unjudged, with the reason and a replay id. " +
+  "mutants on changed lines). Returns solid (the check failed because of the change), hollow (the changed tests " +
+  "never ran, the check cannot fail, or nothing notices the change), unproven, red or unjudged, with the reason and a replay id. " +
   "Call it before reporting that work is done because tests pass. It EXECUTES the repository's tests, in a " +
   "temporary git worktree with keys removed from the environment and the network blocked; the checkout is not written. " +
   "Takes from seconds to a few minutes; the same tree is answered from a cache.";

@@ -1,13 +1,17 @@
 /**
  * Green Levels v0, the verdict half. Pure: evidence in, verdict out, so every
  * rule can be tested on its own and a replay reaches the same answer.
- * The definitions are records/EFAIMO-GREEN-V2-2026-12-03.md section 2.
+ *
+ * solid     the check went red because of the change, on purpose (G3)
+ * hollow    green that cannot fail for this change: the changed tests never ran
+ *           (H1), the check cannot go red (H2), or nothing notices the change (H4)
+ * unproven  the check can fail, but nothing yet showed it guards this change (G2)
  */
 
 export const RULES = "green-levels@0";
 
-export type Status = "load-bearing" | "decorative" | "open" | "nothing to bear" | "red" | "unjudged";
-export type Code = "G2" | "G3" | "D1" | "D2" | "D4" | null;
+export type Status = "solid" | "hollow" | "unproven" | "nothing to check" | "red" | "unjudged";
+export type Code = "G2" | "G3" | "H1" | "H2" | "H4" | null;
 
 export interface CanaryEvidence {
   planted: number;
@@ -48,28 +52,28 @@ export interface Verdict {
 }
 
 export function decide(e: Evidence): Verdict {
-  if (!e.bearable) return { status: "nothing to bear", code: null, rule: "nothing-to-bear@1", level: 0 };
+  if (!e.bearable) return { status: "nothing to check", code: null, rule: "nothing-to-check@1", level: 0 };
   if (!e.run || e.run.timedOut || e.run.exit === null) return { status: "unjudged", code: null, rule: null, level: 0 };
   if (e.run.failedStep !== null || e.run.exit !== 0 || e.run.failed > 0) return { status: "red", code: null, rule: null, level: 0 };
-  if (e.run.passed === 0 || e.missing.length > 0) return { status: "decorative", code: "D1", rule: "d1-empty@1", level: 2 };
+  if (e.run.passed === 0 || e.missing.length > 0) return { status: "hollow", code: "H1", rule: "h1-empty@1", level: 2 };
   const c = e.canary;
   if (c) {
     const deafExit = c.failed > 0 && (c.exit === 0 || c.asWrittenExit === 0);
-    if (deafExit || c.passed > 0) return { status: "decorative", code: "D2", rule: "d2-deaf@1", level: 2 };
+    if (deafExit || c.passed > 0) return { status: "hollow", code: "H2", rule: "h2-deaf@1", level: 2 };
   }
-  // load-bearing needs proof that the check can go red at all (a caught canary) and a red caused by this change
+  // solid needs proof that the check can go red at all (a caught canary) and a red caused by this change
   const canFail = !!c && c.failed > 0;
-  if (canFail && e.reverse?.cls === "assert" && e.reverse.stable) return { status: "load-bearing", code: "G3", rule: "g3-rev-assert@1", level: 3 };
-  if (canFail && e.mutants?.sane && e.mutants.killed > 0) return { status: "load-bearing", code: "G3", rule: "g3-mutant-killed@1", level: 3 };
+  if (canFail && e.reverse?.cls === "assert" && e.reverse.stable) return { status: "solid", code: "G3", rule: "g3-rev-assert@1", level: 3 };
+  if (canFail && e.mutants?.sane && e.mutants.killed > 0) return { status: "solid", code: "G3", rule: "g3-mutant-killed@1", level: 3 };
   if (e.reverse?.cls === "pass" && e.reverse.stable && e.mutants?.sane && e.mutants.killed === 0 && e.mutants.survived >= 3) {
-    return { status: "decorative", code: "D4", rule: "d4-indifferent@1", level: 2 };
+    return { status: "hollow", code: "H4", rule: "h4-indifferent@1", level: 2 };
   }
-  return { status: "open", code: "G2", rule: null, level: 2 };
+  return { status: "unproven", code: "G2", rule: null, level: 2 };
 }
 
-/** 0: nothing decorative (nothing to bear included). 1: a decorative green. 2: the check is red, or it could not be judged. */
+/** 0: nothing hollow (nothing to check included). 1: a hollow green. 2: the check is red, or it could not be judged. */
 export function exitCode(v: Verdict): 0 | 1 | 2 {
-  if (v.status === "decorative") return 1;
+  if (v.status === "hollow") return 1;
   if (v.status === "red" || v.status === "unjudged") return 2;
   return 0;
 }

@@ -1,13 +1,10 @@
 import type { GreenReport } from "./green.js";
 import { VERSION } from "../version.js";
 
-/** The predicate type an in-toto Statement carries for a green verdict (records/EFAIMO-GREEN-V3-2026-12-07.md section 4). */
+/** The predicate type an in-toto Statement carries for a green verdict. */
 export const PREDICATE_TYPE = "https://efaimo.com/green/v0";
 
-const tagOf = (r: GreenReport) => {
-  const v = r.verdict;
-  return v.code && v.code !== "G2" ? `${v.code} ${v.status}` : v.status === "open" ? "G2 open" : v.status;
-};
+const tagOf = (r: GreenReport) => r.verdict.status;
 
 /**
  * The predicate body alone, for a signer that writes the Statement around it
@@ -57,12 +54,12 @@ const at = (spot: string) => {
  */
 export function githubAnnotations(r: GreenReport): string[] {
   const s = r.verdict.status;
-  const level = s === "decorative" || s === "red" || s === "unjudged" ? "error" : s === "open" ? "warning" : "notice";
-  const out = [`::${level} title=${prop("green " + tagOf(r))}::${msg(r.verdict.reason)}`];
-  if (r.verdict.code === "D1" && r.inventory) {
-    for (const m of r.inventory.missing) out.push(`::error file=${prop(m.file)},title=${prop("green D1: never ran")}::${msg(`${m.file} changed, and ${r.check?.label ?? "the check"} never ran its ${m.tests} tests`)}`);
+  const level = s === "hollow" || s === "red" || s === "unjudged" ? "error" : s === "unproven" ? "warning" : "notice";
+  const out = [`::${level} title=${prop("green: " + tagOf(r))}::${msg(r.verdict.reason)}`];
+  if (r.verdict.code === "H1" && r.inventory) {
+    for (const m of r.inventory.missing) out.push(`::error file=${prop(m.file)},title=${prop("green: never ran")}::${msg(`${m.file} changed, and ${r.check?.label ?? "the check"} never ran its ${m.tests} tests`)}`);
   }
-  if ((s === "decorative" || s === "open") && r.mutate) {
+  if ((s === "hollow" || s === "unproven") && r.mutate) {
     for (const m of r.mutate.ran.filter((x) => x.result === "survived")) {
       const p = at(m.at);
       out.push(`::warning file=${prop(p.file)},line=${p.line},title=${prop("green: mutant survived")}::${msg(`changing this line (${m.op}) left ${r.check?.label ?? "the check"} green`)}`);

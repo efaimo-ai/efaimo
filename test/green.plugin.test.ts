@@ -150,7 +150,7 @@ describe("the witness hook", () => {
 
 describe("the stop hook", () => {
   const verdictFor = (tree: string): GreenReport =>
-    ({ change: { tree, base: "b".repeat(40) }, verdict: { status: "decorative", code: "D1", rule: "d1-empty@1", level: 2, reason: "npm test passed, but none of its 1 changed test file ran" }, replay: "r1" }) as unknown as GreenReport;
+    ({ change: { tree, base: "b".repeat(40) }, verdict: { status: "hollow", code: "H1", rule: "h1-empty@1", level: 2, reason: "npm test passed, but none of its 1 changed test file ran" }, replay: "r1" }) as unknown as GreenReport;
 
   it("says once per tree what green knows, only to a session that ran tests here, and never blocks", () => {
     const dir = repo({ "package.json": "{}\n" });
@@ -165,7 +165,7 @@ describe("the stop hook", () => {
 
     appendVerdict(dir, verdictFor(engineKey(dir)));
     const r = stop("s1");
-    expect(said(r)).toMatch(/^green: D1 decorative for this tree, judged \d\d:\d\d UTC\. npm test passed, but none/);
+    expect(said(r)).toMatch(/^green: hollow for this tree, judged \d\d:\d\d UTC\. npm test passed, but none/);
     expect(JSON.parse(r.stdout)).not.toHaveProperty("decision");
     appendVerdict(dir, { ...verdictFor(engineKey(dir)), replay: "r2" } as GreenReport);
     expect(said(stop("s1", { stop_hook_active: true }))).toBe("");
@@ -249,7 +249,7 @@ describe("GitHub output and the predicate", () => {
       cause: null,
       reverse: null,
       mutate: null,
-      verdict: { status: "load-bearing", code: "G3", rule: "g3-rev-assert@1", level: 3, reason: "the change's tests fail on the base" },
+      verdict: { status: "solid", code: "G3", rule: "g3-rev-assert@1", level: 3, reason: "the change's tests fail on the base" },
       gaps: [],
       replay: "d".repeat(64),
       witness: { runs: 1, ok: 1, failed: 0, masked: 0, last: { at: "2026-12-07T04:00:00.000Z", cmd: "npm test", ok: true } },
@@ -260,26 +260,26 @@ describe("GitHub output and the predicate", () => {
 
   it("annotates each changed test file that never ran, escaping what a workflow command would read as syntax", () => {
     const r = report({
-      verdict: { status: "decorative", code: "D1", rule: "d1-empty@1", level: 2, reason: "100% green, 0 run" },
+      verdict: { status: "hollow", code: "H1", rule: "h1-empty@1", level: 2, reason: "100% green, 0 run" },
       inventory: { changed: ["apps/b,1:x.test.ts"], missing: [{ file: "apps/b,1:x.test.ts", tests: 2 }], skippedOnly: [] },
     });
     expect(githubAnnotations(r)).toEqual([
-      "::error title=green D1 decorative::100%25 green, 0 run",
-      "::error file=apps/b%2C1%3Ax.test.ts,title=green D1%3A never ran::apps/b,1:x.test.ts changed, and npm test never ran its 2 tests",
+      "::error title=green%3A hollow::100%25 green, 0 run",
+      "::error file=apps/b%2C1%3Ax.test.ts,title=green%3A never ran::apps/b,1:x.test.ts changed, and npm test never ran its 2 tests",
     ]);
   });
 
-  it("puts a warning on each changed line whose mutant survived, and a notice on a load-bearing green", () => {
+  it("puts a warning on each changed line whose mutant survived, and a notice on a solid green", () => {
     const open = report({
-      verdict: { status: "open", code: "G2", rule: null, level: 2, reason: "nothing made it fail" },
+      verdict: { status: "unproven", code: "G2", rule: null, level: 2, reason: "nothing made it fail" },
       mutate: { eligible: 2, ran: [{ at: "src/a.ts:12", op: "int", result: "survived" }, { at: "src/b.ts:3", op: "bool", result: "load_error" }], skipped: {}, sane: true, ms: 10 },
     });
     expect(githubAnnotations(open)).toEqual([
-      "::warning title=green G2 open::nothing made it fail",
+      "::warning title=green%3A unproven::nothing made it fail",
       "::warning file=src/a.ts,line=12,title=green%3A mutant survived::changing this line (int) left npm test green",
     ]);
-    expect(githubAnnotations(report({}))).toEqual(["::notice title=green G3 load-bearing::the change's tests fail on the base"]);
-    expect(githubSummary(report({}))).toMatch(/^### efaimo green: G3 load-bearing\n/);
+    expect(githubAnnotations(report({}))).toEqual(["::notice title=green%3A solid::the change's tests fail on the base"]);
+    expect(githubSummary(report({}))).toMatch(/^### efaimo green: solid\n/);
   });
 
   it("writes a predicate with no clock in it, so the same inputs give the same bytes", () => {

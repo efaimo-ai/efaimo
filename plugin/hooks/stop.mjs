@@ -7,7 +7,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { readRows, repoRoot, storeDir, treeKey } from "./lib.mjs";
 
-const tagOf = (v) => (v.code && v.code !== "G2" ? `${v.code} ${v.status}` : v.status === "open" ? "G2 open" : v.status);
 
 try {
   const input = JSON.parse(fs.readFileSync(0, "utf8"));
@@ -23,7 +22,7 @@ try {
     let message = null;
     if (verdict) {
       key = `v ${tree} ${verdict.replay} ${verdict.status}`;
-      message = `green: ${tagOf(verdict)} for this tree, judged ${verdict.at.slice(11, 16)} UTC. ${verdict.reason}`;
+      message = `green: ${verdict.status} for this tree, judged ${verdict.at.slice(11, 16)} UTC. ${verdict.reason}`;
     } else if (passed) {
       key = `u ${tree}`;
       message = `green: tests passed on this tree (${passed.cmd.slice(0, 60)}), and nothing has tried to make them fail yet. /efaimo-green:green judges it.`;

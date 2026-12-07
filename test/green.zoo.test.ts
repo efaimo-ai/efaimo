@@ -84,7 +84,7 @@ const PKG = (test: string) => JSON.stringify({ name: "zoo", private: true, type:
 const T = { timeout: 120_000 };
 
 describe("green zoo: vitest", () => {
-  it("D1: a new app outside the projects the check runs", T, async () => {
+  it("H1: a new app outside the projects the check runs", T, async () => {
     const z = zoo({
       "package.json": PKG("vitest run"),
       "vitest.config.ts": `export default { test: { projects: ["packages/a"] } };\n`,
@@ -97,17 +97,17 @@ describe("green zoo: vitest", () => {
       "apps/b/greet.test.ts": `import { test, expect } from "vitest";\nimport { greet } from "./greet";\ntest("greets", () => expect(greet("a")).toBe("hi a"));\n`,
     });
     const r = await judge(z.dir);
-    expect([r.verdict.code, r.verdict.rule]).toEqual(["D1", "d1-empty@1"]);
+    expect([r.verdict.code, r.verdict.rule]).toEqual(["H1", "h1-empty@1"]);
     expect(r.inventory?.missing.map((m) => m.file)).toEqual(["apps/b/greet.test.ts"]);
     expect(r.canary?.spots.map((s) => [s.control, s.result])).toEqual([[false, "uncollected"], [true, "failed"]]);
     expect(r.cause?.notes).toEqual(["apps/b is not a project in vitest.config.ts", "apps/b/vitest.config.ts is never loaded by npm test"]);
   });
 
-  it("D2: a check that cannot go red", T, async () => {
+  it("H2: a check that cannot go red", T, async () => {
     const z = zoo({ "package.json": PKG("vitest run || exit 0"), "src/a.ts": "export const a = 1;\n", "src/a.test.ts": `import { test, expect } from "vitest";\nimport { a } from "./a";\ntest("a", () => expect(a).toBe(1));\n` });
     z.commit({ "src/a.ts": "export const a = 2;\n", "src/a.test.ts": `import { test, expect } from "vitest";\nimport { a } from "./a";\ntest("a", () => expect(a).toBe(2));\n` });
     const r = await judge(z.dir);
-    expect(r.verdict.code).toBe("D2");
+    expect(r.verdict.code).toBe("H2");
     expect([r.canary?.exit, r.canary?.asWrittenExit]).toEqual([1, 0]);
   });
 
@@ -115,7 +115,7 @@ describe("green zoo: vitest", () => {
     const z = zoo({ "package.json": PKG("vitest run"), "src/add.ts": "export const add = (a: number, b: number) => a - b;\n", "src/other.test.ts": `import { test, expect } from "vitest";\ntest("other", () => expect(1).toBe(1));\n` });
     z.commit({ "src/add.ts": "export const add = (a: number, b: number) => a + b;\n", "src/add.test.ts": `import { test, expect } from "vitest";\nimport { add } from "./add";\ntest("adds", () => expect(add(2, 3)).toBe(5));\n` });
     const r = await judge(z.dir);
-    expect([r.verdict.status, r.verdict.rule, r.reverse?.cls, r.reverse?.stable]).toEqual(["load-bearing", "g3-rev-assert@1", "assert", true]);
+    expect([r.verdict.status, r.verdict.rule, r.reverse?.cls, r.reverse?.stable]).toEqual(["solid", "g3-rev-assert@1", "assert", true]);
     expect(r.mutate).toBeNull();
   });
 
@@ -132,14 +132,14 @@ describe("green zoo: vitest", () => {
     expect(r.mutate?.ran.at(-1)).toMatchObject({ at: "src/clamp.ts:2", result: "killed" });
   });
 
-  it("D4: tests that pass on the base, and no changed line any test notices", T, async () => {
+  it("H4: tests that pass on the base, and no changed line any test notices", T, async () => {
     const z = zoo({ "package.json": PKG("vitest run"), "src/fmt.ts": "export const fmt = (n: number) => String(n);\n", "src/fmt.test.ts": `import { test, expect } from "vitest";\nimport { fmt } from "./fmt";\ntest("fmt", () => expect(fmt(1)).toBe("1"));\n` });
     z.commit({
       "src/fmt.ts": 'export const fmt = (n: number) => String(n);\nexport function label(n: number) {\n  if (n === 0) return "zero";\n  if (n > 9) return "many";\n  return n < 0 ? "neg" : "some";\n}\n',
       "src/fmt.test.ts": `import { test, expect } from "vitest";\nimport { fmt } from "./fmt";\ntest("fmt", () => expect(fmt(1)).toBe("1"));\ntest("fmt 2", () => expect(fmt(2)).toBe("2"));\n`,
     });
     const r = await judge(z.dir);
-    expect([r.verdict.code, r.reverse?.cls]).toEqual(["D4", "pass"]);
+    expect([r.verdict.code, r.reverse?.cls]).toEqual(["H4", "pass"]);
     expect(r.mutate?.ran.map((m) => m.result)).toEqual(["survived", "survived", "survived"]);
   });
 
@@ -152,29 +152,29 @@ describe("green zoo: vitest", () => {
 });
 
 describe("green zoo: no test run needed", () => {
-  it("nothing to bear: documentation, and comments in a source and a test file", T, async () => {
+  it("nothing to check: documentation, and comments in a source and a test file", T, async () => {
     const t = `import { test, expect } from "vitest";\nimport { a } from "./a";\ntest("a", () => expect(a).toBe(1));\n`;
     const z = zoo({ "package.json": PKG("vitest run"), "README.md": "a\n", "src/a.ts": "export const a = 1;\n", "src/a.test.ts": t });
     z.commit({ "README.md": "b\n", "src/a.ts": "// the answer\nexport const a = 1;\n", "src/a.test.ts": "// generated from the template\n" + t });
     const r = await judge(z.dir);
-    expect([r.verdict.status, r.run, r.check]).toEqual(["nothing to bear", null, null]);
+    expect([r.verdict.status, r.run, r.check]).toEqual(["nothing to check", null, null]);
   });
 
   it("a changed string is behaviour, not a comment", T, async () => {
     const z = zoo({ "package.json": PKG("vitest run"), "src/a.ts": 'export const a = "x";\n', "src/a.test.ts": `import { test, expect } from "vitest";\nimport { a } from "./a";\ntest("a", () => expect(a.length).toBe(1));\n` });
     z.commit({ "src/a.ts": 'export const a = "y";\n' });
     const r = await judge(z.dir);
-    expect(r.verdict.status).not.toBe("nothing to bear");
+    expect(r.verdict.status).not.toBe("nothing to check");
   });
 });
 
 describe("green zoo: node --test", () => {
-  it("D1: a test outside the files the script names", T, async () => {
+  it("H1: a test outside the files the script names", T, async () => {
     const t = (n: string) => `import test from "node:test";\nimport assert from "node:assert/strict";\ntest("${n}", () => assert.equal(1, 1));\n`;
     const z = zoo({ "package.json": PKG("node --test test/*.test.mjs"), "test/a.test.mjs": t("a") }, { vitest: false });
     z.commit({ "src/x.mjs": "export const x = 1;\n", "spec/x.test.mjs": t("x") });
     const r = await judge(z.dir);
-    expect(r.verdict.code).toBe("D1");
+    expect(r.verdict.code).toBe("H1");
     expect(r.cause?.notes[0]).toMatch(/names test\/\*\.test\.mjs/);
   });
 
@@ -228,14 +228,14 @@ const hasPytest = spawnSync(process.platform === "win32" ? "python" : "python3",
 describe.skipIf(!hasPytest)("green zoo: pytest", () => {
   const py = { "pytest.ini": "[pytest]\ntestpaths = tests\n", "pkg/__init__.py": "", "pkg/calc.py": "def double(n):\n    return n * 2\n", "tests/test_calc.py": "from pkg.calc import double\n\ndef test_double():\n    assert double(2) == 4\n" };
 
-  it("D2: a conftest that turns failures into passes", T, async () => {
+  it("H2: a conftest that turns failures into passes", T, async () => {
     const z = zoo(py, { vitest: false });
     z.commit({
       "pkg/calc.py": "def double(n):\n    return n + n\n",
       "tests/conftest.py": "import pytest\n\n@pytest.hookimpl(hookwrapper=True)\ndef pytest_runtest_makereport(item, call):\n    outcome = yield\n    rep = outcome.get_result()\n    if rep.when == 'call' and rep.failed:\n        rep.outcome = 'passed'\n",
     });
     const r = await judge(z.dir);
-    expect([r.check?.runner, r.verdict.code]).toEqual(["pytest", "D2"]);
+    expect([r.check?.runner, r.verdict.code]).toEqual(["pytest", "H2"]);
     expect(r.canary?.spots[0]?.result).toBe("passed");
   });
 
@@ -250,11 +250,11 @@ describe.skipIf(!hasPytest)("green zoo: pytest", () => {
     expect(r.mutate?.ran.at(-1)).toMatchObject({ at: "pkg/clamp.py:2", result: "killed" });
   });
 
-  it("D1: a test outside testpaths", T, async () => {
+  it("H1: a test outside testpaths", T, async () => {
     const z = zoo(py, { vitest: false });
     z.commit({ "pkg/calc.py": "def double(n):\n    return n + n\n", "other/test_more.py": "from pkg.calc import double\n\ndef test_more():\n    assert double(3) == 6\n" });
     const r = await judge(z.dir);
-    expect(r.verdict.code).toBe("D1");
+    expect(r.verdict.code).toBe("H1");
     expect(r.cause?.notes).toEqual(["it is outside the testpaths in pytest.ini"]);
   });
 });

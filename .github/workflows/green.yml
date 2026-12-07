@@ -3,7 +3,7 @@ name: green
 # Does the green bear load? efaimo green, built from the pull request's own
 # commit, judges the pull request's change: it runs the check CI runs, then tries
 # to make it fail on purpose (a planted failing test, the change's tests on the
-# base's code, mutants on changed lines). A decorative green fails this job.
+# base's code, mutants on changed lines). A hollow green fails this job.
 # Built from source, so it needs no published release; mark the job required in
 # the branch rules to make it a gate.
 on:
@@ -32,7 +32,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
       # the e2e tests run the built CLI, so the judged check builds first, as ci.yml does;
-      # each probe rebuilds and reruns the suite, about two minutes on a laptop (records/research-2026-12-07-green-accept)
+      # each probe rebuilds and reruns the suite, about two minutes on a laptop
       - name: efaimo green
         run: node dist/cli.js green --cmd "pnpm run build && pnpm test" --budget 1200 --predicate green-predicate.json
       - if: always()

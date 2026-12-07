@@ -794,7 +794,7 @@ program
       "from the environment and HOME, APPDATA and the temp folder moved inside it. Your node_modules is linked in.\n" +
       "Verdicts are kept in your cache folder (efaimo/green, or EFAIMO_GREEN_STORE), so the same tree is judged once.\n" +
       "In GitHub Actions it also writes check annotations and a step summary.\n" +
-      "exit: 0 no decorative green, or nothing to bear · 1 a decorative green · 2 the check is red, or green cannot judge it",
+      "exit: 0 no hollow green, or nothing to check · 1 a hollow green · 2 the check is red, or green cannot judge it",
   )
   .action(
     async (
