@@ -266,6 +266,14 @@ It runs vitest, jest, pytest and `node --test`, exits 1 on a hollow green, and
 writes the verdict as an in-toto predicate with `--predicate`. The same command
 is on npm under a short name of its own: `npx provegreen`.
 
+Since 0.7.1 each release's npm tarball carries a signed green verdict on the
+change since the release before it:
+
+```bash
+npm pack efaimo@0.7.1
+gh attestation verify efaimo-0.7.1.tgz -R efaimo-ai/efaimo --predicate-type https://efaimo.com/green/v0
+```
+
 In Claude Code, the `efaimo-green` plugin adds a `green` skill (`/efaimo-green:green`)
 and records the agent's own test runs, so a verdict can say whether the agent
 ever saw this tree pass:
