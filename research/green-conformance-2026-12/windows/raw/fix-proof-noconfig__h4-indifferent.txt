@@ -1,0 +1,6 @@
+$ C:\Program Files\nodejs\node.exe <work>\tools\fix-proof\node_modules\@titan-design\fix-proof\dist\bin.js run --repo . --base 329ba0ffb72f04df8ec7586330b39dbc27b32cb7 --head 8dde46fd690fa3cf98a3d1e028daf26b0bb79d0e
+# cwd h4-indifferent, exit 0, 11484 ms
+--- stdout
+fix-proof/v1 {"head":"8dde46fd690fa3cf98a3d1e028daf26b0bb79d0e","mergeBase":"329ba0ffb72f04df8ec7586330b39dbc27b32cb7","verdict":"error","counts":{"reproduces":0,"passes-on-base":0,"new-api":0,"fails-on-head":0,"not-run":0},"notCollected":[],"deletedTests":[],"configEdited":false,"tests":[],"truncated":false,"error":"base: build failed (exit 1)"}
+
+--- stderr

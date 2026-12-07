@@ -1,0 +1,119 @@
+$ C:\Program Files\nodejs\node.exe <cli>\dist\cli.js green --json --no-cache
+# cwd h1-outside-testpaths, exit 1, 5784 ms
+--- stdout
+{
+  "tool": "efaimo",
+  "version": "0.7.0",
+  "kind": "green",
+  "generatedAt": "2026-12-07T10:07:46.179Z",
+  "data": {
+    "schema": "efaimo.green/0",
+    "rules": "green-levels@0",
+    "change": {
+      "base": "f3bbc7cb5f17880e5534d983037d2e47f403cd87",
+      "head": "35fa182da294c4183426cb82e931f10e88846738",
+      "dirty": false,
+      "baseWhy": "last commit",
+      "tree": "5ffb2717967546ba8378412576a70834e99779ea57a33fec718490eddaefae3c",
+      "tests": [
+        "other/test_more.py"
+      ],
+      "deletedTests": [],
+      "sources": [
+        "pkg/calc.py"
+      ],
+      "config": [],
+      "other": 0
+    },
+    "check": {
+      "label": "pytest",
+      "script": "pytest",
+      "dir": "",
+      "runner": "pytest",
+      "version": "9.1.0",
+      "wrapped": false,
+      "asWritten": "pytest"
+    },
+    "run": {
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "files": 1,
+      "ms": 1878,
+      "failedStep": null,
+      "timedOut": false,
+      "tail": null
+    },
+    "inventory": {
+      "changed": [
+        "other/test_more.py"
+      ],
+      "missing": [
+        {
+          "file": "other/test_more.py",
+          "tests": 1
+        }
+      ],
+      "skippedOnly": []
+    },
+    "canary": {
+      "spots": [
+        {
+          "folder": "other",
+          "file": "other/test_efaimo_canary_681e1d24.py",
+          "control": false,
+          "result": "uncollected"
+        },
+        {
+          "folder": "tests",
+          "file": "tests/test_efaimo_canary_681e1d24.py",
+          "control": true,
+          "result": "failed"
+        }
+      ],
+      "exit": 1,
+      "asWrittenExit": null,
+      "ms": 1064
+    },
+    "cause": {
+      "step": {
+        "what": "pytest.ini",
+        "result": "testpaths tests"
+      },
+      "notes": [
+        "it is outside the testpaths in pytest.ini"
+      ],
+      "via": "files"
+    },
+    "hints": {
+      "read": [
+        "pytest.ini"
+      ],
+      "found": [],
+      "unread": []
+    },
+    "reverse": null,
+    "mutate": null,
+    "reach": null,
+    "verdict": {
+      "status": "hollow",
+      "code": "H1",
+      "rule": "h1-empty@1",
+      "level": 2,
+      "reason": "pytest passed, but none of its 1 changed test file ran"
+    },
+    "gaps": [],
+    "replay": "c08a2fa4fda4f7a1c8fa09373ad3f2c6b4604047ef140087af7e79ac931d7c78",
+    "witness": null,
+    "cache": {
+      "key": "b275381dbcbee5a9ac36bc0d97d4ebab8b28abca3ae84bf3c6fb89ad6fb6fd59",
+      "hit": false,
+      "at": null,
+      "ms": null
+    },
+    "ms": 4759
+  }
+}
+
+--- stderr

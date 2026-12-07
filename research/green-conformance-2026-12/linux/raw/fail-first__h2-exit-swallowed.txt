@@ -1,0 +1,14 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/fail-first/node_modules/fail-first/bin/fail-first.js --cmd npm exec --no -- vitest run {file}
+# cwd h2-exit-swallowed, exit 0, 1338 ms
+--- stdout
+fail-first f131211b → 65df35b9
+runner: custom  ·  npm exec --no -- vitest run {file}
+source files changed: 1
+
+test file      before  after  verdict
+src/a.test.ts  fail    pass   ✔ PROVES
+               └ before: AssertionError: expected 1 to be 2 // Object.is equality
+
+OK  1 PROVES
+
+--- stderr

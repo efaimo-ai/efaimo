@@ -1,0 +1,105 @@
+$ C:\Program Files\nodejs\node.exe <cli>\dist\cli.js green --json --no-cache
+# cwd solid-reverse-node, exit 0, 3813 ms
+--- stdout
+{
+  "tool": "efaimo",
+  "version": "0.7.0",
+  "kind": "green",
+  "generatedAt": "2026-12-07T10:09:08.622Z",
+  "data": {
+    "schema": "efaimo.green/0",
+    "rules": "green-levels@0",
+    "change": {
+      "base": "b639275d4b4270f49023dfcdd5b2abd9d3dfbcad",
+      "head": "1b5c7db890267a51bf0a30f0ae0ecf9542337769",
+      "dirty": false,
+      "baseWhy": "last commit",
+      "tree": "2f97e26bfc28456ab881112e6fa0a87943d1037656d3a63156dea2c5a7cc2aa7",
+      "tests": [
+        "test/sum.test.mjs"
+      ],
+      "deletedTests": [],
+      "sources": [
+        "src/sum.mjs"
+      ],
+      "config": [],
+      "other": 0
+    },
+    "check": {
+      "label": "npm test",
+      "script": "node --test",
+      "dir": "",
+      "runner": "node",
+      "version": "24.13.0",
+      "wrapped": false,
+      "asWritten": "node --test"
+    },
+    "run": {
+      "exit": 0,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "files": 2,
+      "ms": 296,
+      "failedStep": null,
+      "timedOut": false,
+      "tail": null
+    },
+    "inventory": {
+      "changed": [
+        "test/sum.test.mjs"
+      ],
+      "missing": [],
+      "skippedOnly": []
+    },
+    "canary": {
+      "spots": [
+        {
+          "folder": "test",
+          "file": "test/__efaimo_canary_0e4bf66a__.test.mjs",
+          "control": false,
+          "result": "failed"
+        }
+      ],
+      "exit": 1,
+      "asWrittenExit": null,
+      "ms": 319
+    },
+    "cause": null,
+    "hints": {
+      "read": [
+        "package.json"
+      ],
+      "found": [],
+      "unread": []
+    },
+    "reverse": {
+      "files": 1,
+      "cls": "assert",
+      "stable": true,
+      "first": "sums: AssertionError: Expected values to be strictly equal:",
+      "ms": 627
+    },
+    "mutate": null,
+    "reach": null,
+    "verdict": {
+      "status": "solid",
+      "code": "G3",
+      "rule": "g3-rev-assert@1",
+      "level": 3,
+      "reason": "the change's tests fail on the base, on an assertion, twice, and pass on the change"
+    },
+    "gaps": [],
+    "replay": "aab2704d9f4216fc91159ce7ee6d8052a8f5f08f5d73ad6f77904839ace26880",
+    "witness": null,
+    "cache": {
+      "key": "c80c877943bea5be586e5f100e8e2a983b294c614c709cd89311d7ba83388885",
+      "hit": false,
+      "at": null,
+      "ms": null
+    },
+    "ms": 2718
+  }
+}
+
+--- stderr

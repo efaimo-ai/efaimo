@@ -1,0 +1,20 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/receipts/node_modules/receipts-cli/bin/receipts.mjs prove --base HEAD~1
+# cwd solid-new-project, exit 1, 1217 ms
+--- stdout
+
+receipts  base HEAD~1 (08ff174)  ·  test: npm test
+
+  as delivered        tests pass 0.6s
+  change reverted     TESTS STILL PASS 0.5s
+
+  apps/b/age.ts (new file)
+    ✗ new file     UNPROVEN  tests pass with the whole change reverted   | export function isAdult(age: number) {
+  vitest.config.ts
+    ✗ L1           UNPROVEN  tests pass with the whole change reverted   | export default { test: { projects: ["packages/a", "apps/b"] } };
+
+  0/2 changes proven (0%)  ·  2 need review
+  The tests pass even with the whole change reverted. They prove nothing about it.
+
+--- stderr
+receipts: running tests on the change as delivered: npm test
+receipts: running tests with every source change reverted

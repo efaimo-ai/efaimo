@@ -1,0 +1,14 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/fail-first/node_modules/fail-first/bin/fail-first.js
+# cwd h1-outside-testpaths, exit 1, 597 ms
+--- stdout
+fail-first f3bbc7cb → 35fa182d
+runner: pytest  ·  python3 -m pytest -q -x -p no:cacheprovider {file}
+source files changed: 1
+
+test file           before  after  verdict
+other/test_more.py  pass    pass   ⚠ VACUOUS
+
+NOT PROVEN  1 VACUOUS
+  VACUOUS tests pass on the old code too: they would not catch this bug coming back.
+
+--- stderr

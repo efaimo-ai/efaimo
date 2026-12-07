@@ -1,0 +1,14 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/receipts/node_modules/receipts-cli/bin/receipts.mjs prove --base HEAD~1
+# cwd red, exit 0, 51 ms
+--- stdout
+
+receipts  base HEAD~1 (e2aa93e)  ·  test: npm test
+
+
+  test integrity
+    ! src/a.test.ts: existing assertions changed or removed (1, e.g. `test("a", () => expect(1).toBe(1));`)
+
+  nothing checked  ·  1 test integrity warning
+  No source changes that a test run could vouch for.
+
+--- stderr

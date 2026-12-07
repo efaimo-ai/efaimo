@@ -1,0 +1,27 @@
+$ <work>/tools/testguard/venv/bin/testguard audit --range HEAD~1..HEAD --json -q --no-color --no-auto-symlink npm test
+# cwd red, exit 1, 590 ms
+--- stdout
+{
+  "verdict": "fail",
+  "score": 0,
+  "baseline_passed": false,
+  "baseline_duration_ms": 494,
+  "impl_file_count": 0,
+  "test_file_count": 1,
+  "f2p": {
+    "status": "skipped",
+    "duration_ms": 0,
+    "detail": "Full diff failed the test command (fix broken tests or bisect with diffsect first)."
+  },
+  "mutations": {
+    "total": 0,
+    "killed": 0,
+    "survived": 0,
+    "kill_rate_pct": null,
+    "surviving": []
+  },
+  "slop_findings": [],
+  "elapsed_ms": 511
+}
+
+--- stderr

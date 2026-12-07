@@ -1,0 +1,8 @@
+$ C:\Program Files\nodejs\node.exe <work>\tools\fail-first\node_modules\fail-first\bin\fail-first.js --cmd npm exec --no -- vitest run {file}
+# cwd h3-unreached, exit 0, 445 ms
+--- stdout
+fail-first 329ba0ff → 9ea27bb7
+No changed test files. Nothing to prove.
+  1 source file(s) changed without any test change.
+
+--- stderr

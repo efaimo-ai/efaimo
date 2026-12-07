@@ -1,0 +1,63 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/titer/node_modules/@greerviau/titer/bin/titer.js check --json --base HEAD~1
+# cwd h1-outside-projects, exit 0, 928 ms
+# tool setting: committed titer.toml into the base: [[runner]] / kind = "vitest" / command = ["npx", "--no-install", "vitest", "run"]
+--- stdout
+{
+  "schema_version": "2",
+  "titer_version": "0.2.0",
+  "base_ref": "HEAD~1",
+  "base_sha": "6e92a92c4c2f395df34bf801fc1a6baadaa7731c",
+  "head_tree": "8579fb87c930e0547061cdf61228a8b5cc21c67a",
+  "gate": {
+    "status": "pass",
+    "exit_code": 0,
+    "reasons": [
+      "0 of 1 changed test(s) proven",
+      "0 of 0 mutant(s) killed by the selected tests"
+    ]
+  },
+  "tiers": [
+    "scan",
+    "prove",
+    "mutate",
+    "crap"
+  ],
+  "warnings": [],
+  "not_analyzed": [],
+  "findings": [],
+  "tests": [
+    {
+      "id": "apps/b/greet.test.ts:3",
+      "runner": "vitest",
+      "file": "apps/b/greet.test.ts",
+      "line": 3,
+      "name": "greets",
+      "head": "no_result",
+      "verdict": "no_result",
+      "exception_type": null,
+      "message": "the selection executed no test on head"
+    }
+  ],
+  "mutants": [],
+  "crap": [
+    {
+      "file": "apps/b/greet.ts",
+      "function": "greet",
+      "line": 1,
+      "complexity": 1,
+      "coverage": null,
+      "score": null,
+      "flagged": false
+    }
+  ],
+  "timing": {
+    "total_ms": 903,
+    "scan_ms": 5,
+    "prove_ms": 13,
+    "mutate_ms": 2,
+    "crap_ms": 1,
+    "workers": 0
+  }
+}
+
+--- stderr

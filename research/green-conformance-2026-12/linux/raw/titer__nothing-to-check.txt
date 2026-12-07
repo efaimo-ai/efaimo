@@ -1,0 +1,43 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/titer/node_modules/@greerviau/titer/bin/titer.js check --json --base HEAD~1
+# cwd nothing-to-check, exit 0, 892 ms
+# tool setting: committed titer.toml into the base: [[runner]] / kind = "vitest" / command = ["npx", "--no-install", "vitest", "run"]
+--- stdout
+{
+  "schema_version": "2",
+  "titer_version": "0.2.0",
+  "base_ref": "HEAD~1",
+  "base_sha": "70d1e038d7df50b06cb9da2380758396f228b4e5",
+  "head_tree": "629992ff5e843f43f76eb5fa971ee0c7956ab4ee",
+  "gate": {
+    "status": "pass",
+    "exit_code": 0,
+    "reasons": [
+      "0 of 0 changed test(s) proven",
+      "0 of 0 mutant(s) killed by the selected tests"
+    ]
+  },
+  "tiers": [
+    "scan",
+    "prove",
+    "mutate",
+    "crap"
+  ],
+  "warnings": [],
+  "not_analyzed": [
+    "README.md"
+  ],
+  "findings": [],
+  "tests": [],
+  "mutants": [],
+  "crap": [],
+  "timing": {
+    "total_ms": 870,
+    "scan_ms": 7,
+    "prove_ms": 7,
+    "mutate_ms": 835,
+    "crap_ms": 0,
+    "workers": 0
+  }
+}
+
+--- stderr

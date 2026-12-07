@@ -1,0 +1,14 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/fail-first/node_modules/fail-first/bin/fail-first.js
+# cwd solid-mutant-pytest, exit 0, 504 ms
+--- stdout
+fail-first f3bbc7cb → 7f734d68
+runner: pytest  ·  python3 -m pytest -q -x -p no:cacheprovider {file}
+source files changed: 1
+
+test file            before  after  verdict
+tests/test_clamp.py  fail    pass   ✔ PROVES
+                     └ before: ModuleNotFoundError: No module named 'pkg.clamp'
+
+OK  1 PROVES
+
+--- stderr

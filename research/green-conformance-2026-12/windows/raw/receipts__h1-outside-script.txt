@@ -1,0 +1,18 @@
+$ C:\Program Files\nodejs\node.exe <work>\tools\receipts\node_modules\receipts-cli\bin\receipts.mjs prove --base HEAD~1
+# cwd h1-outside-script, exit 1, 2465 ms
+--- stdout
+
+receipts  base HEAD~1 (bbd5978)  ·  test: npm test
+
+  as delivered        tests pass 1.0s
+  change reverted     TESTS STILL PASS 1.0s
+
+  src/x.mjs (new file)
+    ✗ new file     UNPROVEN  tests pass with the whole change reverted   | export const x = 1;
+
+  0/1 changes proven (0%)  ·  1 need review
+  The tests pass even with the whole change reverted. They prove nothing about it.
+
+--- stderr
+receipts: running tests on the change as delivered: npm test
+receipts: running tests with every source change reverted

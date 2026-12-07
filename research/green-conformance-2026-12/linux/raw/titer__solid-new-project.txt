@@ -1,0 +1,109 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/titer/node_modules/@greerviau/titer/bin/titer.js check --json --base HEAD~1
+# cwd solid-new-project, exit 0, 3901 ms
+# tool setting: committed titer.toml into the base: [[runner]] / kind = "vitest" / command = ["npx", "--no-install", "vitest", "run"]
+--- stdout
+{
+  "schema_version": "2",
+  "titer_version": "0.2.0",
+  "base_ref": "HEAD~1",
+  "base_sha": "6e92a92c4c2f395df34bf801fc1a6baadaa7731c",
+  "head_tree": "059b35ef397bab5c9326da774dcb01883f3166f1",
+  "gate": {
+    "status": "pass",
+    "exit_code": 0,
+    "reasons": [
+      "0 of 1 changed test(s) proven",
+      "3 of 3 mutant(s) killed by the selected tests"
+    ]
+  },
+  "tiers": [
+    "scan",
+    "prove",
+    "mutate",
+    "crap"
+  ],
+  "warnings": [],
+  "not_analyzed": [],
+  "findings": [],
+  "tests": [
+    {
+      "id": "apps/b/age.test.ts:3",
+      "runner": "vitest",
+      "file": "apps/b/age.test.ts",
+      "line": 3,
+      "name": "eighteen is adult",
+      "head": "green",
+      "verdict": "missing_symbol",
+      "exception_type": null,
+      "message": "imports module ./age, which base lacks"
+    }
+  ],
+  "mutants": [
+    {
+      "id": "apps/b/age.ts:2:3:return_none",
+      "runner": "vitest",
+      "file": "apps/b/age.ts",
+      "line": 2,
+      "end_line": 2,
+      "operator": "return_none",
+      "source": "generated",
+      "original": "return age >= 18;",
+      "replacement": "return undefined;",
+      "outcome": "killed",
+      "killed_by": "apps/b/age.test.ts:3",
+      "duration_ms": 658,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "apps/b/age.ts:2:14:swap_comparison",
+      "runner": "vitest",
+      "file": "apps/b/age.ts",
+      "line": 2,
+      "end_line": 2,
+      "operator": "swap_comparison",
+      "source": "generated",
+      "original": ">=",
+      "replacement": ">",
+      "outcome": "killed",
+      "killed_by": "apps/b/age.test.ts:3",
+      "duration_ms": 609,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "apps/b/age.ts:2:17:increment_int",
+      "runner": "vitest",
+      "file": "apps/b/age.ts",
+      "line": 2,
+      "end_line": 2,
+      "operator": "increment_int",
+      "source": "generated",
+      "original": "18",
+      "replacement": "19",
+      "outcome": "killed",
+      "killed_by": "apps/b/age.test.ts:3",
+      "duration_ms": 612,
+      "unchanged_from_base": false
+    }
+  ],
+  "crap": [
+    {
+      "file": "apps/b/age.ts",
+      "function": "isAdult",
+      "line": 1,
+      "complexity": 1,
+      "coverage": null,
+      "score": null,
+      "flagged": false
+    }
+  ],
+  "timing": {
+    "total_ms": 3879,
+    "scan_ms": 5,
+    "prove_ms": 498,
+    "mutate_ms": 2507,
+    "crap_ms": 2,
+    "workers": 1
+  }
+}
+
+--- stderr

@@ -1,0 +1,14 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/fail-first/node_modules/fail-first/bin/fail-first.js --cmd npm exec --no -- vitest run {file}
+# cwd h1-outside-projects, exit 1, 638 ms
+--- stdout
+fail-first 08ff174c → 786ac616
+runner: custom  ·  npm exec --no -- vitest run {file}
+source files changed: 2
+
+test file             before  after  verdict
+apps/b/greet.test.ts  skip    fail   ✖ BROKEN
+                      └ exclude:  **/node_modules/**, **/.git/**
+
+NOT PROVEN  1 BROKEN
+
+--- stderr

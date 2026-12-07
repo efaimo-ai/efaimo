@@ -1,0 +1,19 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/receipts/node_modules/receipts-cli/bin/receipts.mjs prove
+# cwd solid-mutant, exit 0, 1875 ms
+--- stdout
+
+receipts  base HEAD (d442261)  ·  test: npm test
+
+  as delivered        tests pass 0.6s
+  change reverted     tests fail (good: they notice the change) 0.6s
+
+  src/clamp.ts (new file)
+    ✓ new file     proven    tests fail with the old code   | export function clamp(n: number) {
+
+  1/1 changes proven (100%)
+  Every checkable change is backed by a test that fails without it.
+
+--- stderr
+receipts: running tests on the change as delivered: npm test
+receipts: running tests with every source change reverted
+receipts: [1/1] reverting src/clamp.ts new file

@@ -1,0 +1,53 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/titer/node_modules/@greerviau/titer/bin/titer.js check --json --base HEAD~1
+# cwd red, exit 2, 887 ms
+# tool setting: committed titer.toml into the base: [[runner]] / kind = "vitest" / command = ["npx", "--no-install", "vitest", "run"]
+--- stdout
+{
+  "schema_version": "2",
+  "titer_version": "0.2.0",
+  "base_ref": "HEAD~1",
+  "base_sha": "da834248000be2ec5f47d4d9d151f8db41d25063",
+  "head_tree": "9d35236089cb6ed3cdf6528e0bbabeaab663ef9b",
+  "gate": {
+    "status": "error",
+    "exit_code": 2,
+    "reasons": [
+      "head is not green: 1 changed test(s) fail on head: src/a.test.ts:2"
+    ]
+  },
+  "tiers": [
+    "scan",
+    "prove",
+    "mutate",
+    "crap"
+  ],
+  "warnings": [],
+  "not_analyzed": [],
+  "findings": [],
+  "tests": [
+    {
+      "id": "src/a.test.ts:2",
+      "runner": "vitest",
+      "file": "src/a.test.ts",
+      "line": 2,
+      "name": "a",
+      "head": "red",
+      "verdict": null,
+      "exception_type": "AssertionError",
+      "message": "expected 1 to be 2 // Object.is equality"
+    }
+  ],
+  "mutants": [],
+  "crap": [],
+  "timing": {
+    "total_ms": 864,
+    "scan_ms": 8,
+    "prove_ms": null,
+    "mutate_ms": null,
+    "crap_ms": null,
+    "workers": null
+  }
+}
+
+--- stderr
+titer: head is not green: 1 changed test(s) fail on head: src/a.test.ts:2

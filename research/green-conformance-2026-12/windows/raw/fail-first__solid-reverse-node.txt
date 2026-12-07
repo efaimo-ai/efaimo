@@ -1,0 +1,14 @@
+$ C:\Program Files\nodejs\node.exe <work>\tools\fail-first\node_modules\fail-first\bin\fail-first.js
+# cwd solid-reverse-node, exit 0, 1799 ms
+--- stdout
+fail-first b639275d → 1b5c7db8
+runner: node:test  ·  node --test {file}
+source files changed: 1
+
+test file          before  after  verdict
+test/sum.test.mjs  fail    pass   ✔ PROVES
+                   └ before: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+OK  1 PROVES
+
+--- stderr

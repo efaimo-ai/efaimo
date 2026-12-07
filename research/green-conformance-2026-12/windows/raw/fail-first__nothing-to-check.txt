@@ -1,0 +1,14 @@
+$ C:\Program Files\nodejs\node.exe <work>\tools\fail-first\node_modules\fail-first\bin\fail-first.js --cmd npm exec --no -- vitest run {file}
+# cwd nothing-to-check, exit 1, 9089 ms
+--- stdout
+fail-first ff6f81bf → 8855c638
+runner: custom  ·  npm exec --no -- vitest run {file}
+source files changed: 2
+
+test file      before  after  verdict
+src/a.test.ts  pass    pass   ⚠ VACUOUS
+
+NOT PROVEN  1 VACUOUS
+  VACUOUS tests pass on the old code too: they would not catch this bug coming back.
+
+--- stderr

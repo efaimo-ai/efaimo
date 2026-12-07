@@ -1,0 +1,36 @@
+$ <work>/tools/testguard/venv/bin/testguard audit --range HEAD~1..HEAD --json -q --no-color --no-auto-symlink npm test
+# cwd unproven-one-line, exit 1, 1140 ms
+--- stdout
+{
+  "verdict": "fail",
+  "score": 0,
+  "baseline_passed": true,
+  "baseline_duration_ms": 515,
+  "impl_file_count": 1,
+  "test_file_count": 0,
+  "f2p": {
+    "status": "skipped_no_tests",
+    "duration_ms": 0,
+    "detail": "No test files modified in diff."
+  },
+  "mutations": {
+    "total": 1,
+    "killed": 0,
+    "survived": 1,
+    "kill_rate_pct": 0.0,
+    "surviving": [
+      {
+        "id": 1,
+        "file": "src/cap.ts",
+        "line": 2,
+        "operator": "flip_gt_gte",
+        "original": "if (n > 20) return 20;",
+        "mutated": "if (n >= 20) return 20;"
+      }
+    ]
+  },
+  "slop_findings": [],
+  "elapsed_ms": 1061
+}
+
+--- stderr

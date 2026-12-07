@@ -1,0 +1,154 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/titer/node_modules/@greerviau/titer/bin/titer.js check --json --base HEAD~1
+# cwd solid-mutant-pytest, exit 0, 1830 ms
+# tool setting: committed titer.toml into the base: [[runner]] / kind = "pytest" / command = ["python", "-m", "pytest"]
+--- stdout
+{
+  "schema_version": "2",
+  "titer_version": "0.2.0",
+  "base_ref": "HEAD~1",
+  "base_sha": "9607cddde176da5fc460ac62b144321ae8bd92f4",
+  "head_tree": "aa312366249726da9cb1455f6eac156cf1ee5395",
+  "gate": {
+    "status": "pass",
+    "exit_code": 0,
+    "reasons": [
+      "0 of 1 changed test(s) proven",
+      "6 of 6 mutant(s) killed by the selected tests"
+    ]
+  },
+  "tiers": [
+    "scan",
+    "prove",
+    "mutate",
+    "crap"
+  ],
+  "warnings": [],
+  "not_analyzed": [],
+  "findings": [],
+  "tests": [
+    {
+      "id": "tests/test_clamp.py::test_clamp",
+      "runner": "pytest",
+      "file": "tests/test_clamp.py",
+      "line": 3,
+      "name": "test_clamp",
+      "head": "green",
+      "verdict": "missing_symbol",
+      "exception_type": null,
+      "message": "imports module pkg.clamp, which base lacks"
+    }
+  ],
+  "mutants": [
+    {
+      "id": "pkg/clamp.py:2:8:negate_if",
+      "runner": "pytest",
+      "file": "pkg/clamp.py",
+      "line": 2,
+      "end_line": 2,
+      "operator": "negate_if",
+      "source": "generated",
+      "original": "n > 10",
+      "replacement": "not (n > 10)",
+      "outcome": "killed",
+      "killed_by": "tests/test_clamp.py::test_clamp",
+      "duration_ms": 181,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "pkg/clamp.py:3:9:return_none",
+      "runner": "pytest",
+      "file": "pkg/clamp.py",
+      "line": 3,
+      "end_line": 3,
+      "operator": "return_none",
+      "source": "generated",
+      "original": "return 0",
+      "replacement": "return None",
+      "outcome": "killed",
+      "killed_by": "tests/test_clamp.py::test_clamp",
+      "duration_ms": 206,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "pkg/clamp.py:4:5:return_none",
+      "runner": "pytest",
+      "file": "pkg/clamp.py",
+      "line": 4,
+      "end_line": 4,
+      "operator": "return_none",
+      "source": "generated",
+      "original": "return n",
+      "replacement": "return None",
+      "outcome": "killed",
+      "killed_by": "tests/test_clamp.py::test_clamp",
+      "duration_ms": 206,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "pkg/clamp.py:2:10:swap_comparison",
+      "runner": "pytest",
+      "file": "pkg/clamp.py",
+      "line": 2,
+      "end_line": 2,
+      "operator": "swap_comparison",
+      "source": "generated",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "killed",
+      "killed_by": "tests/test_clamp.py::test_clamp",
+      "duration_ms": 206,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "pkg/clamp.py:3:16:increment_int",
+      "runner": "pytest",
+      "file": "pkg/clamp.py",
+      "line": 3,
+      "end_line": 3,
+      "operator": "increment_int",
+      "source": "generated",
+      "original": "0",
+      "replacement": "1",
+      "outcome": "killed",
+      "killed_by": "tests/test_clamp.py::test_clamp",
+      "duration_ms": 183,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "pkg/clamp.py:2:12:increment_int",
+      "runner": "pytest",
+      "file": "pkg/clamp.py",
+      "line": 2,
+      "end_line": 2,
+      "operator": "increment_int",
+      "source": "generated",
+      "original": "10",
+      "replacement": "11",
+      "outcome": "killed",
+      "killed_by": "tests/test_clamp.py::test_clamp",
+      "duration_ms": 181,
+      "unchanged_from_base": false
+    }
+  ],
+  "crap": [
+    {
+      "file": "pkg/clamp.py",
+      "function": "clamp",
+      "line": 1,
+      "complexity": 2,
+      "coverage": null,
+      "score": null,
+      "flagged": false
+    }
+  ],
+  "timing": {
+    "total_ms": 1808,
+    "scan_ms": 2,
+    "prove_ms": 220,
+    "mutate_ms": 1380,
+    "crap_ms": 1,
+    "workers": 1
+  }
+}
+
+--- stderr

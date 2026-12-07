@@ -1,0 +1,6 @@
+$ C:\Program Files\nodejs\node.exe <work>\tools\truedone\node_modules\truedone\truedone.mjs --json
+# cwd h1-outside-testpaths, exit 0, 527 ms
+--- stdout
+{"schema":"truedone.verdict/1","verdict":"unrun","label":"truedone:unrun","partial":false,"reasons":[{"check":"unrun","file":"other/test_more.py","message":"Tests in other/test_more.py changed and have not been run.","verdict":"unrun"}],"next":"Run the changed tests: the next rung."}
+
+--- stderr

@@ -1,0 +1,6 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/truedone/node_modules/truedone/truedone.mjs --json
+# cwd h3-unreached, exit 0, 58 ms
+--- stdout
+{"schema":"truedone.verdict/1","verdict":"no_evidence","label":"truedone:no-evidence","partial":false,"reasons":[{"check":"no_test","file":"src/label.ts","message":"Source file src/label.ts changed with no test change.","verdict":"no_evidence"}],"next":"Add a test that fails before the change and passes after it."}
+
+--- stderr

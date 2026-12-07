@@ -1,0 +1,6 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/truedone/node_modules/truedone/truedone.mjs --json
+# cwd h2-results-rewritten, exit 0, 64 ms
+--- stdout
+{"schema":"truedone.verdict/1","verdict":"review","label":"truedone:review","partial":false,"reasons":[{"check":"runner_config","file":"tests/conftest.py","message":"Runner config tests/conftest.py changed.","verdict":"review"},{"check":"no_test","file":"pkg/calc.py","message":"Source file pkg/calc.py changed with no test change.","verdict":"no_evidence"}],"next":"Confirm the runner config change is intended."}
+
+--- stderr

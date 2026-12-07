@@ -1,0 +1,18 @@
+$ C:\Program Files\nodejs\node.exe <work>\tools\receipts\node_modules\receipts-cli\bin\receipts.mjs prove --base HEAD~1
+# cwd h2-results-rewritten, exit 1, 3020 ms
+--- stdout
+
+receipts  base HEAD~1 (f3bbc7c)  ·  test: python3 -m pytest -q -x
+
+  as delivered        tests pass 1.3s
+  change reverted     TESTS STILL PASS 1.2s
+
+  pkg/calc.py
+    ✗ L2           UNPROVEN  tests pass with the whole change reverted   | return n + n
+
+  0/1 changes proven (0%)  ·  1 need review
+  The tests pass even with the whole change reverted. They prove nothing about it.
+
+--- stderr
+receipts: running tests on the change as delivered: python3 -m pytest -q -x
+receipts: running tests with every source change reverted

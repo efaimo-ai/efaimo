@@ -1,0 +1,79 @@
+$ C:\Program Files\nodejs\node.exe <cli>\dist\cli.js green --json --no-cache
+# cwd red, exit 2, 3524 ms
+--- stdout
+{
+  "tool": "efaimo",
+  "version": "0.7.0",
+  "kind": "green",
+  "generatedAt": "2026-12-07T10:08:30.984Z",
+  "data": {
+    "schema": "efaimo.green/0",
+    "rules": "green-levels@0",
+    "change": {
+      "base": "e2aa93e1f598b9f99f30f4116f345dabe597cd02",
+      "head": "e4617c505d7fc6e80cb1fdd52d9792789f3f729c",
+      "dirty": false,
+      "baseWhy": "last commit",
+      "tree": "a4708c4b1afc17e3c03c1638ad7f2e644fda8cbc275f0b502f17ef3a35e35a5b",
+      "tests": [
+        "src/a.test.ts"
+      ],
+      "deletedTests": [],
+      "sources": [],
+      "config": [],
+      "other": 0
+    },
+    "check": {
+      "label": "npm test",
+      "script": "vitest run",
+      "dir": "",
+      "runner": "vitest",
+      "version": "4.1.12",
+      "wrapped": false,
+      "asWritten": "vitest run"
+    },
+    "run": {
+      "exit": 1,
+      "passed": 0,
+      "failed": 1,
+      "skipped": 0,
+      "files": 1,
+      "ms": 1242,
+      "failedStep": null,
+      "timedOut": false,
+      "tail": "JSON report written to <home>/AppData/Local/Temp/efaimo-green-UAvJqx/scratch/report-31360-1.json"
+    },
+    "inventory": null,
+    "canary": null,
+    "cause": null,
+    "hints": {
+      "read": [
+        "package.json"
+      ],
+      "found": [],
+      "unread": []
+    },
+    "reverse": null,
+    "mutate": null,
+    "reach": null,
+    "verdict": {
+      "status": "red",
+      "code": null,
+      "rule": null,
+      "level": 0,
+      "reason": "npm test fails (1 failed test); green judges greens"
+    },
+    "gaps": [],
+    "replay": "1c37e5ac353b62b7a385c76553424864188fef9c16bebe85055f5ea9c36894e6",
+    "witness": null,
+    "cache": {
+      "key": "7c3a6739cf6ff675bf4bef7e3ff8f39abd2e51f9791389220f66bf6c65bcbebd",
+      "hit": false,
+      "at": null,
+      "ms": null
+    },
+    "ms": 2507
+  }
+}
+
+--- stderr

@@ -1,0 +1,14 @@
+$ C:\Program Files\nodejs\node.exe <work>\tools\fail-first\node_modules\fail-first\bin\fail-first.js --cmd npm exec --no -- vitest run {file}
+# cwd solid-reverse, exit 0, 10331 ms
+--- stdout
+fail-first eb0331d7 → c2b26551
+runner: custom  ·  npm exec --no -- vitest run {file}
+source files changed: 1
+
+test file        before  after  verdict
+src/add.test.ts  fail    pass   ✔ PROVES
+                 └ before: AssertionError: expected -1 to be 5 // Object.is equality
+
+OK  1 PROVES
+
+--- stderr

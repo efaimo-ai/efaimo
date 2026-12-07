@@ -128,6 +128,10 @@ for that runner. Calling a solid case hollow is the worst miss.
   six coding agents opened and merged in public repositories, read from their CI logs. 2 of the 98 whose
   logs settle it ran none of their changed test files, and 30 of the 147 left no trace of the changed tests
   running at the head commit.
+- [Conformance](../../research/green-conformance-2026-12/README.md) Eight other tools that judge whether a
+  change's tests prove it, run on the fifteen zoo cases at `v0.7.0` on Linux and on Windows, each answer next to
+  its raw output. green matches all fifteen, on a zoo that is this spec's own reference set. The others match
+  between 0 and 6 of the 15, and four of their answers call a solid case unproven.
 
 ## Changes
 

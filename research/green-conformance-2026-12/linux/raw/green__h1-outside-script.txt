@@ -1,0 +1,119 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <cli>/dist/cli.js green --json --no-cache
+# cwd h1-outside-script, exit 1, 548 ms
+--- stdout
+{
+  "tool": "efaimo",
+  "version": "0.7.0",
+  "kind": "green",
+  "generatedAt": "2026-12-07T10:25:48.138Z",
+  "data": {
+    "schema": "efaimo.green/0",
+    "rules": "green-levels@0",
+    "change": {
+      "base": "bbd5978d672af5f0bd0b09f169b66c622c92a819",
+      "head": "8cb2ae86fac9c0a3f1b01c15d227a01215860a21",
+      "dirty": false,
+      "baseWhy": "last commit",
+      "tree": "e3db43b57dc90bd7e551c7aab3af70a7e35055f4fb80b98c5671d240c6ac65f5",
+      "tests": [
+        "spec/x.test.mjs"
+      ],
+      "deletedTests": [],
+      "sources": [
+        "src/x.mjs"
+      ],
+      "config": [],
+      "other": 0
+    },
+    "check": {
+      "label": "npm test",
+      "script": "node --test test/*.test.mjs",
+      "dir": "",
+      "runner": "node",
+      "version": "24.13.0",
+      "wrapped": false,
+      "asWritten": "node --test test/*.test.mjs"
+    },
+    "run": {
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "files": 1,
+      "ms": 130,
+      "failedStep": null,
+      "timedOut": false,
+      "tail": null
+    },
+    "inventory": {
+      "changed": [
+        "spec/x.test.mjs"
+      ],
+      "missing": [
+        {
+          "file": "spec/x.test.mjs",
+          "tests": 1
+        }
+      ],
+      "skippedOnly": []
+    },
+    "canary": {
+      "spots": [
+        {
+          "folder": "spec",
+          "file": "spec/__efaimo_canary_85f46e12__.test.mjs",
+          "control": false,
+          "result": "uncollected"
+        },
+        {
+          "folder": "test",
+          "file": "test/__efaimo_canary_85f46e12__.test.mjs",
+          "control": true,
+          "result": "failed"
+        }
+      ],
+      "exit": 1,
+      "asWrittenExit": null,
+      "ms": 161
+    },
+    "cause": {
+      "step": {
+        "what": "npm test",
+        "result": "reads test/*.test.mjs only"
+      },
+      "notes": [
+        "npm test names test/*.test.mjs, and the changed test files are not in it"
+      ],
+      "via": "files"
+    },
+    "hints": {
+      "read": [
+        "package.json"
+      ],
+      "found": [],
+      "unread": []
+    },
+    "reverse": null,
+    "mutate": null,
+    "reach": null,
+    "verdict": {
+      "status": "hollow",
+      "code": "H1",
+      "rule": "h1-empty@1",
+      "level": 2,
+      "reason": "npm test passed, but none of its 1 changed test file ran"
+    },
+    "gaps": [],
+    "replay": "2607716375e3781d526e803282ec5b766cc6faed4323f3f37fa235beff7f8734",
+    "witness": null,
+    "cache": {
+      "key": "bc2f185d242f1056841bda89d109d37a12225ebb402f530652a9108b400c0c85",
+      "hit": false,
+      "at": null,
+      "ms": null
+    },
+    "ms": 366
+  }
+}
+
+--- stderr

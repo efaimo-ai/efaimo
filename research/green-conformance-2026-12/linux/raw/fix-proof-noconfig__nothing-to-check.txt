@@ -1,0 +1,6 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/fix-proof/node_modules/@titan-design/fix-proof/dist/bin.js run --repo . --base ff6f81bf3aec3a50981fd2d7e52561d3852cbcc7 --head 8855c63829c068a9006b883192547ed97a47f0cb
+# cwd nothing-to-check, exit 0, 1460 ms
+--- stdout
+fix-proof/v1 {"head":"8855c63829c068a9006b883192547ed97a47f0cb","mergeBase":"ff6f81bf3aec3a50981fd2d7e52561d3852cbcc7","verdict":"error","counts":{"reproduces":0,"passes-on-base":0,"new-api":0,"fails-on-head":0,"not-run":0},"notCollected":[],"deletedTests":[],"configEdited":false,"tests":[],"truncated":false,"error":"base: build failed (exit 1)"}
+
+--- stderr

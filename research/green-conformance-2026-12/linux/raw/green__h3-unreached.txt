@@ -1,0 +1,140 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <cli>/dist/cli.js green --json --no-cache
+# cwd h3-unreached, exit 1, 4242 ms
+--- stdout
+{
+  "tool": "efaimo",
+  "version": "0.7.0",
+  "kind": "green",
+  "generatedAt": "2026-12-07T10:25:56.007Z",
+  "data": {
+    "schema": "efaimo.green/0",
+    "rules": "green-levels@0",
+    "change": {
+      "base": "329ba0ffb72f04df8ec7586330b39dbc27b32cb7",
+      "head": "9ea27bb7d662aea14df3e0821ab283256ade8e6d",
+      "dirty": false,
+      "baseWhy": "last commit",
+      "tree": "ea3b79302140801d244beb8db995061e0e79967691d4b1831527a5326336ea49",
+      "tests": [],
+      "deletedTests": [],
+      "sources": [
+        "src/label.ts"
+      ],
+      "config": [],
+      "other": 0
+    },
+    "check": {
+      "label": "npm test",
+      "script": "vitest run",
+      "dir": "",
+      "runner": "vitest",
+      "version": "4.1.12",
+      "wrapped": false,
+      "asWritten": "vitest run"
+    },
+    "run": {
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "files": 1,
+      "ms": 455,
+      "failedStep": null,
+      "timedOut": false,
+      "tail": null
+    },
+    "inventory": {
+      "changed": [],
+      "missing": [],
+      "skippedOnly": []
+    },
+    "canary": {
+      "spots": [
+        {
+          "folder": "src",
+          "file": "src/__efaimo_canary_ba606acd__.test.ts",
+          "control": true,
+          "result": "failed"
+        }
+      ],
+      "exit": 1,
+      "asWrittenExit": null,
+      "ms": 606
+    },
+    "cause": null,
+    "hints": {
+      "read": [
+        "package.json"
+      ],
+      "found": [],
+      "unread": []
+    },
+    "reverse": null,
+    "mutate": {
+      "engine": {
+        "name": "built-in",
+        "version": null,
+        "inferred": false
+      },
+      "eligible": 3,
+      "ran": [
+        {
+          "at": "src/label.ts:2",
+          "op": "===",
+          "result": "survived"
+        },
+        {
+          "at": "src/label.ts:3",
+          "op": " > ",
+          "result": "survived"
+        },
+        {
+          "at": "src/label.ts:4",
+          "op": " < ",
+          "result": "survived"
+        }
+      ],
+      "skipped": {
+        "no_code": 1,
+        "no_operator": 1
+      },
+      "sane": true,
+      "ms": 1862
+    },
+    "reach": {
+      "tripped": [
+        "src/label.ts:1",
+        "src/label.ts:2",
+        "src/label.ts:3",
+        "src/label.ts:4"
+      ],
+      "marked": [],
+      "refused": 0,
+      "pass": true,
+      "control": true,
+      "confirmed": true,
+      "ms": 1071
+    },
+    "verdict": {
+      "status": "hollow",
+      "code": "H3",
+      "rule": "h3-unreached@1",
+      "level": 2,
+      "reason": "no test was seen running the changed lines src/label.ts:1-4: none of the 4 tripwires green put on them went off in a full run of npm test, and npm test still passed with each of those lines throwing"
+    },
+    "gaps": [
+      "StrykerJS is not installed here, so green's own mutator placed the mutants"
+    ],
+    "replay": "0f508e170d438bfcdab16b101943314271d16889f48abdcde444a2d5e08e6327",
+    "witness": null,
+    "cache": {
+      "key": "e440fc27d850f8ff5709ae954ce2360708541540b9fdf5486c2dea5a3ec699d2",
+      "hit": false,
+      "at": null,
+      "ms": null
+    },
+    "ms": 4069
+  }
+}
+
+--- stderr

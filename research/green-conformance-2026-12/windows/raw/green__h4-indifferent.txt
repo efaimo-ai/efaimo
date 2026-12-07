@@ -1,0 +1,152 @@
+$ C:\Program Files\nodejs\node.exe <cli>\dist\cli.js green --json --no-cache
+# cwd h4-indifferent, exit 1, 13518 ms
+--- stdout
+{
+  "tool": "efaimo",
+  "version": "0.7.0",
+  "kind": "green",
+  "generatedAt": "2026-12-07T10:08:25.110Z",
+  "data": {
+    "schema": "efaimo.green/0",
+    "rules": "green-levels@0",
+    "change": {
+      "base": "329ba0ffb72f04df8ec7586330b39dbc27b32cb7",
+      "head": "8dde46fd690fa3cf98a3d1e028daf26b0bb79d0e",
+      "dirty": false,
+      "baseWhy": "last commit",
+      "tree": "eff36f17c659a9e2c0c1f6e6f79c83a2ff016e9aa1c4f071e38dd93d06c864bc",
+      "tests": [
+        "src/fmt.test.ts"
+      ],
+      "deletedTests": [],
+      "sources": [
+        "src/fmt.ts"
+      ],
+      "config": [],
+      "other": 0
+    },
+    "check": {
+      "label": "npm test",
+      "script": "vitest run",
+      "dir": "",
+      "runner": "vitest",
+      "version": "4.1.12",
+      "wrapped": false,
+      "asWritten": "vitest run"
+    },
+    "run": {
+      "exit": 0,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "files": 1,
+      "ms": 1403,
+      "failedStep": null,
+      "timedOut": false,
+      "tail": null
+    },
+    "inventory": {
+      "changed": [
+        "src/fmt.test.ts"
+      ],
+      "missing": [],
+      "skippedOnly": []
+    },
+    "canary": {
+      "spots": [
+        {
+          "folder": "src",
+          "file": "src/__efaimo_canary_ec644a62__.test.ts",
+          "control": false,
+          "result": "failed"
+        }
+      ],
+      "exit": 1,
+      "asWrittenExit": null,
+      "ms": 1261
+    },
+    "cause": null,
+    "hints": {
+      "read": [
+        "package.json"
+      ],
+      "found": [],
+      "unread": []
+    },
+    "reverse": {
+      "files": 1,
+      "cls": "pass",
+      "stable": true,
+      "first": null,
+      "ms": 1251
+    },
+    "mutate": {
+      "engine": {
+        "name": "built-in",
+        "version": null,
+        "inferred": false
+      },
+      "eligible": 3,
+      "ran": [
+        {
+          "at": "src/fmt.ts:3",
+          "op": "===",
+          "result": "survived"
+        },
+        {
+          "at": "src/fmt.ts:4",
+          "op": " > ",
+          "result": "survived"
+        },
+        {
+          "at": "src/fmt.ts:5",
+          "op": " < ",
+          "result": "survived"
+        }
+      ],
+      "skipped": {
+        "no_code": 1,
+        "no_operator": 1
+      },
+      "sane": true,
+      "ms": 5615
+    },
+    "reach": {
+      "tripped": [
+        "src/fmt.ts:2",
+        "src/fmt.ts:3",
+        "src/fmt.ts:4",
+        "src/fmt.ts:5"
+      ],
+      "marked": [
+        "src/fmt.ts:2"
+      ],
+      "refused": 0,
+      "pass": true,
+      "control": true,
+      "confirmed": false,
+      "ms": 1329
+    },
+    "verdict": {
+      "status": "hollow",
+      "code": "H4",
+      "rule": "h4-indifferent@1",
+      "level": 2,
+      "reason": "the change's tests also pass on the base, and all 3 mutants on its changed lines survived"
+    },
+    "gaps": [
+      "StrykerJS is not installed here, so green's own mutator placed the mutants"
+    ],
+    "replay": "eb6cf7fefd72e443a6c6f980f622fcf9d25ea3e044493b745c380923ee088824",
+    "witness": null,
+    "cache": {
+      "key": "e7d28ffdd96894720a3f7021ea568fad03239edb07f48e3b33f6b5361c5834d7",
+      "hit": false,
+      "at": null,
+      "ms": null
+    },
+    "ms": 12273
+  }
+}
+
+--- stderr

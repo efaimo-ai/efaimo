@@ -1,0 +1,7 @@
+$ C:\Program Files\nodejs\node.exe <work>\tools\fix-proof\node_modules\@titan-design\fix-proof\dist\bin.js run --repo . --base b2fda0dcac47e2bca31edf91794b28ef35ecd805 --head a7f0f7f6565c0b3a2cd2696113ad986a5fbdcfbb
+# cwd red, exit 0, 19318 ms
+# tool setting: committed .github/fix-proof.json into the base: {"build":"node -e 0","command":"npm exec --no -- vitest run"}
+--- stdout
+fix-proof/v1 {"head":"a7f0f7f6565c0b3a2cd2696113ad986a5fbdcfbb","mergeBase":"b2fda0dcac47e2bca31edf91794b28ef35ecd805","verdict":"error","counts":{"reproduces":0,"passes-on-base":0,"new-api":0,"fails-on-head":0,"not-run":0},"notCollected":["src/a.test.ts"],"deletedTests":[],"configEdited":false,"tests":[],"truncated":false,"error":"no selected file in the head report"}
+
+--- stderr

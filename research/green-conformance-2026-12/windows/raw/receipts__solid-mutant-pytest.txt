@@ -1,0 +1,19 @@
+$ C:\Program Files\nodejs\node.exe <work>\tools\receipts\node_modules\receipts-cli\bin\receipts.mjs prove --base HEAD~1
+# cwd solid-mutant-pytest, exit 0, 10219 ms
+--- stdout
+
+receipts  base HEAD~1 (f3bbc7c)  ·  test: python3 -m pytest -q -x
+
+  as delivered        tests pass 4.4s
+  change reverted     tests fail (good: they notice the change) 2.8s
+
+  pkg/clamp.py (new file)
+    ✓ new file     proven    tests fail with the old code   | def clamp(n):
+
+  1/1 changes proven (100%)
+  Every checkable change is backed by a test that fails without it.
+
+--- stderr
+receipts: running tests on the change as delivered: python3 -m pytest -q -x
+receipts: running tests with every source change reverted
+receipts: [1/1] reverting pkg/clamp.py new file

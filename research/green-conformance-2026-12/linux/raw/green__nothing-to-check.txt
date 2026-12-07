@@ -1,0 +1,52 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <cli>/dist/cli.js green --json --no-cache
+# cwd nothing-to-check, exit 0, 214 ms
+--- stdout
+{
+  "tool": "efaimo",
+  "version": "0.7.0",
+  "kind": "green",
+  "generatedAt": "2026-12-07T10:26:00.511Z",
+  "data": {
+    "schema": "efaimo.green/0",
+    "rules": "green-levels@0",
+    "change": {
+      "base": "ff6f81bf3aec3a50981fd2d7e52561d3852cbcc7",
+      "head": "8855c63829c068a9006b883192547ed97a47f0cb",
+      "dirty": false,
+      "baseWhy": "last commit",
+      "tree": "7662f5ae80e81dccb1bca9430e462568c9691829291ee5369950605c2e6f6c6f",
+      "tests": [
+        "src/a.test.ts"
+      ],
+      "deletedTests": [],
+      "sources": [
+        "src/a.ts"
+      ],
+      "config": [],
+      "other": 1
+    },
+    "check": null,
+    "run": null,
+    "inventory": null,
+    "canary": null,
+    "cause": null,
+    "hints": null,
+    "reverse": null,
+    "mutate": null,
+    "reach": null,
+    "verdict": {
+      "status": "nothing to check",
+      "code": null,
+      "rule": "nothing-to-check@1",
+      "level": 0,
+      "reason": "only documentation, pictures or comments changed"
+    },
+    "gaps": [],
+    "replay": "1b493e23f37f1a77be55cfa4f524405e9ae6b541de9cb8e638beb4815b4d8c55",
+    "witness": null,
+    "cache": null,
+    "ms": 53
+  }
+}
+
+--- stderr

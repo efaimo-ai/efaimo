@@ -1,0 +1,154 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/titer/node_modules/@greerviau/titer/bin/titer.js check --json --base HEAD
+# cwd solid-mutant, exit 0, 5693 ms
+# tool setting: committed titer.toml into the base: [[runner]] / kind = "vitest" / command = ["npx", "--no-install", "vitest", "run"]
+--- stdout
+{
+  "schema_version": "2",
+  "titer_version": "0.2.0",
+  "base_ref": "HEAD",
+  "base_sha": "c23c76477c84fbd97a836c0ca6fb6511d07e78a5",
+  "head_tree": "3a07953e652a472b7a230f38aac36db5865de625",
+  "gate": {
+    "status": "pass",
+    "exit_code": 0,
+    "reasons": [
+      "0 of 1 changed test(s) proven",
+      "6 of 6 mutant(s) killed by the selected tests"
+    ]
+  },
+  "tiers": [
+    "scan",
+    "prove",
+    "mutate",
+    "crap"
+  ],
+  "warnings": [],
+  "not_analyzed": [],
+  "findings": [],
+  "tests": [
+    {
+      "id": "src/clamp.test.ts:3",
+      "runner": "vitest",
+      "file": "src/clamp.test.ts",
+      "line": 3,
+      "name": "clamps",
+      "head": "green",
+      "verdict": "missing_symbol",
+      "exception_type": null,
+      "message": "imports module ./clamp, which base lacks"
+    }
+  ],
+  "mutants": [
+    {
+      "id": "src/clamp.ts:2:6:negate_if",
+      "runner": "vitest",
+      "file": "src/clamp.ts",
+      "line": 2,
+      "end_line": 2,
+      "operator": "negate_if",
+      "source": "generated",
+      "original": "(n > 10)",
+      "replacement": "(!(n > 10))",
+      "outcome": "killed",
+      "killed_by": "src/clamp.test.ts:3",
+      "duration_ms": 585,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "src/clamp.ts:3:3:return_none",
+      "runner": "vitest",
+      "file": "src/clamp.ts",
+      "line": 3,
+      "end_line": 3,
+      "operator": "return_none",
+      "source": "generated",
+      "original": "return n;",
+      "replacement": "return undefined;",
+      "outcome": "killed",
+      "killed_by": "src/clamp.test.ts:3",
+      "duration_ms": 584,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "src/clamp.ts:2:9:swap_comparison",
+      "runner": "vitest",
+      "file": "src/clamp.ts",
+      "line": 2,
+      "end_line": 2,
+      "operator": "swap_comparison",
+      "source": "generated",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "killed",
+      "killed_by": "src/clamp.test.ts:3",
+      "duration_ms": 609,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "src/clamp.ts:2:11:increment_int",
+      "runner": "vitest",
+      "file": "src/clamp.ts",
+      "line": 2,
+      "end_line": 2,
+      "operator": "increment_int",
+      "source": "generated",
+      "original": "10",
+      "replacement": "11",
+      "outcome": "killed",
+      "killed_by": "src/clamp.test.ts:3",
+      "duration_ms": 639,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "src/clamp.ts:2:15:return_none",
+      "runner": "vitest",
+      "file": "src/clamp.ts",
+      "line": 2,
+      "end_line": 2,
+      "operator": "return_none",
+      "source": "generated",
+      "original": "return 0;",
+      "replacement": "return undefined;",
+      "outcome": "killed",
+      "killed_by": "src/clamp.test.ts:3",
+      "duration_ms": 635,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "src/clamp.ts:2:22:increment_int",
+      "runner": "vitest",
+      "file": "src/clamp.ts",
+      "line": 2,
+      "end_line": 2,
+      "operator": "increment_int",
+      "source": "generated",
+      "original": "0",
+      "replacement": "1",
+      "outcome": "killed",
+      "killed_by": "src/clamp.test.ts:3",
+      "duration_ms": 588,
+      "unchanged_from_base": false
+    }
+  ],
+  "crap": [
+    {
+      "file": "src/clamp.ts",
+      "function": "clamp",
+      "line": 1,
+      "complexity": 2,
+      "coverage": null,
+      "score": null,
+      "flagged": false
+    }
+  ],
+  "timing": {
+    "total_ms": 5671,
+    "scan_ms": 5,
+    "prove_ms": 579,
+    "mutate_ms": 4261,
+    "crap_ms": 1,
+    "workers": 1
+  }
+}
+
+--- stderr

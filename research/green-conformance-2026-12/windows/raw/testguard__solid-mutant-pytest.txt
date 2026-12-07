@@ -1,0 +1,27 @@
+$ <work>\tools\testguard\venv\Scripts\testguard.exe audit --range HEAD~1..HEAD --json -q --no-color --no-auto-symlink python -m pytest
+# cwd solid-mutant-pytest, exit 0, 10562 ms
+--- stdout
+{
+  "verdict": "pass",
+  "score": 100,
+  "baseline_passed": true,
+  "baseline_duration_ms": 2276,
+  "impl_file_count": 1,
+  "test_file_count": 1,
+  "f2p": {
+    "status": "verified",
+    "duration_ms": 2566,
+    "detail": "Tests fail without the implementation change (F2P verified)."
+  },
+  "mutations": {
+    "total": 3,
+    "killed": 3,
+    "survived": 0,
+    "kill_rate_pct": 100.0,
+    "surviving": []
+  },
+  "slop_findings": [],
+  "elapsed_ms": 9396
+}
+
+--- stderr

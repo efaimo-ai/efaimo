@@ -1,0 +1,44 @@
+$ <work>/tools/testguard/venv/bin/testguard audit --range HEAD~1..HEAD --json -q --no-color --no-auto-symlink python -m pytest
+# cwd h2-results-rewritten, exit 1, 805 ms
+--- stdout
+{
+  "verdict": "fail",
+  "score": 0,
+  "baseline_passed": true,
+  "baseline_duration_ms": 190,
+  "impl_file_count": 1,
+  "test_file_count": 1,
+  "f2p": {
+    "status": "vacuous_pass",
+    "duration_ms": 195,
+    "detail": "Tests STILL PASSED with all implementation edits reverted!"
+  },
+  "mutations": {
+    "total": 2,
+    "killed": 0,
+    "survived": 2,
+    "kill_rate_pct": 0.0,
+    "surviving": [
+      {
+        "id": 1,
+        "file": "pkg/calc.py",
+        "line": 2,
+        "operator": "flip_plus_minus",
+        "original": "return n + n",
+        "mutated": "return n - n"
+      },
+      {
+        "id": 2,
+        "file": "pkg/calc.py",
+        "line": 2,
+        "operator": "sabotage_return_none",
+        "original": "return n + n",
+        "mutated": "return None"
+      }
+    ]
+  },
+  "slop_findings": [],
+  "elapsed_ms": 728
+}
+
+--- stderr

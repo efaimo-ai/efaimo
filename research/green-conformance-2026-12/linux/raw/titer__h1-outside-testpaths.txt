@@ -1,0 +1,94 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/titer/node_modules/@greerviau/titer/bin/titer.js check --json --base HEAD~1
+# cwd h1-outside-testpaths, exit 0, 1134 ms
+# tool setting: committed titer.toml into the base: [[runner]] / kind = "pytest" / command = ["python", "-m", "pytest"]
+--- stdout
+{
+  "schema_version": "2",
+  "titer_version": "0.2.0",
+  "base_ref": "HEAD~1",
+  "base_sha": "9607cddde176da5fc460ac62b144321ae8bd92f4",
+  "head_tree": "c5b71aeda6fe813afbf987a14843931abbb13181",
+  "gate": {
+    "status": "pass",
+    "exit_code": 0,
+    "reasons": [
+      "0 of 1 changed test(s) proven",
+      "2 of 2 mutant(s) killed by the selected tests"
+    ]
+  },
+  "tiers": [
+    "scan",
+    "prove",
+    "mutate",
+    "crap"
+  ],
+  "warnings": [],
+  "not_analyzed": [],
+  "findings": [],
+  "tests": [
+    {
+      "id": "other/test_more.py::test_more",
+      "runner": "pytest",
+      "file": "other/test_more.py",
+      "line": 3,
+      "name": "test_more",
+      "head": "green",
+      "verdict": "passes_on_base",
+      "exception_type": null,
+      "message": null
+    }
+  ],
+  "mutants": [
+    {
+      "id": "pkg/calc.py:2:5:return_none",
+      "runner": "pytest",
+      "file": "pkg/calc.py",
+      "line": 2,
+      "end_line": 2,
+      "operator": "return_none",
+      "source": "generated",
+      "original": "return n + n",
+      "replacement": "return None",
+      "outcome": "killed",
+      "killed_by": "other/test_more.py::test_more",
+      "duration_ms": 206,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "pkg/calc.py:2:14:swap_arithmetic",
+      "runner": "pytest",
+      "file": "pkg/calc.py",
+      "line": 2,
+      "end_line": 2,
+      "operator": "swap_arithmetic",
+      "source": "generated",
+      "original": "+",
+      "replacement": "-",
+      "outcome": "killed",
+      "killed_by": "other/test_more.py::test_more",
+      "duration_ms": 206,
+      "unchanged_from_base": false
+    }
+  ],
+  "crap": [
+    {
+      "file": "pkg/calc.py",
+      "function": "double",
+      "line": 1,
+      "complexity": 1,
+      "coverage": null,
+      "score": null,
+      "flagged": false
+    }
+  ],
+  "timing": {
+    "total_ms": 1110,
+    "scan_ms": 3,
+    "prove_ms": 221,
+    "mutate_ms": 654,
+    "crap_ms": 2,
+    "workers": 1
+  }
+}
+
+--- stderr

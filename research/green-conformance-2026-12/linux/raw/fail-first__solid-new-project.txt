@@ -1,0 +1,14 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/fail-first/node_modules/fail-first/bin/fail-first.js --cmd npm exec --no -- vitest run {file}
+# cwd solid-new-project, exit 0, 1126 ms
+--- stdout
+fail-first 08ff174c → 15595832
+runner: custom  ·  npm exec --no -- vitest run {file}
+source files changed: 2
+
+test file           before  after  verdict
+apps/b/age.test.ts  fail    pass   ✔ PROVES
+                    └ before: exclude:  **/node_modules/**, **/.git/**
+
+OK  1 PROVES
+
+--- stderr

@@ -1,0 +1,14 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/fail-first/node_modules/fail-first/bin/fail-first.js --cmd npm exec --no -- vitest run {file}
+# cwd red, exit 1, 665 ms
+--- stdout
+fail-first e2aa93e1 → e4617c50
+runner: custom  ·  npm exec --no -- vitest run {file}
+source files changed: 0
+
+test file      before  after  verdict
+src/a.test.ts  skip    fail   ✖ BROKEN
+               └ AssertionError: expected 1 to be 2 // Object.is equality
+
+NOT PROVEN  1 BROKEN
+
+--- stderr

@@ -1,0 +1,52 @@
+$ <work>/tools/testguard/venv/bin/testguard audit --range HEAD~1..HEAD --json -q --no-color --no-auto-symlink npm test
+# cwd h3-unreached, exit 1, 2004 ms
+--- stdout
+{
+  "verdict": "fail",
+  "score": 0,
+  "baseline_passed": true,
+  "baseline_duration_ms": 507,
+  "impl_file_count": 1,
+  "test_file_count": 0,
+  "f2p": {
+    "status": "skipped_no_tests",
+    "duration_ms": 0,
+    "detail": "No test files modified in diff."
+  },
+  "mutations": {
+    "total": 3,
+    "killed": 0,
+    "survived": 3,
+    "kill_rate_pct": 0.0,
+    "surviving": [
+      {
+        "id": 1,
+        "file": "src/label.ts",
+        "line": 2,
+        "operator": "flip_strict_eq",
+        "original": "if (n === 0) return \"zero\";",
+        "mutated": "if (n !== 0) return \"zero\";"
+      },
+      {
+        "id": 2,
+        "file": "src/label.ts",
+        "line": 3,
+        "operator": "flip_gt_gte",
+        "original": "if (n > 9) return \"many\";",
+        "mutated": "if (n >= 9) return \"many\";"
+      },
+      {
+        "id": 3,
+        "file": "src/label.ts",
+        "line": 4,
+        "operator": "flip_lt_lte",
+        "original": "return n < 0 ? \"neg\" : \"some\";",
+        "mutated": "return n <= 0 ? \"neg\" : \"some\";"
+      }
+    ]
+  },
+  "slop_findings": [],
+  "elapsed_ms": 1927
+}
+
+--- stderr

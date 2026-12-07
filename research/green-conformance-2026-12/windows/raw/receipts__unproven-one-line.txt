@@ -1,0 +1,15 @@
+$ C:\Program Files\nodejs\node.exe <work>\tools\receipts\node_modules\receipts-cli\bin\receipts.mjs prove --base HEAD~1
+# cwd unproven-one-line, exit 3, 572 ms
+--- stdout
+
+--- stderr
+receipts: Error: EPERM: operation not permitted, symlink '<work>\zoos\receipts\unproven-one-line\node_modules' -> '<work>\zoos\receipts\_tmp\receipts-xVdDOe\node_modules'
+    at Object.symlinkSync (node:fs:1882:11)
+    at link (file:///<work>/tools/receipts/node_modules/receipts-cli/src/scratch.mjs:29:6)
+    at createScratch (file:///<work>/tools/receipts/node_modules/receipts-cli/src/scratch.mjs:59:23)
+    at prove (file:///<work>/tools/receipts/node_modules/receipts-cli/src/prove.mjs:63:19)
+    at main (file:///<work>/tools/receipts/node_modules/receipts-cli/bin/receipts.mjs:114:26)
+    at file:///<work>/tools/receipts/node_modules/receipts-cli/bin/receipts.mjs:133:1
+    at ModuleJob.run (node:internal/modules/esm/module_job:413:25)
+    at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:660:26)
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)

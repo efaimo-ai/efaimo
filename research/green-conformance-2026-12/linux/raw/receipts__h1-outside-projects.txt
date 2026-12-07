@@ -1,0 +1,20 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/receipts/node_modules/receipts-cli/bin/receipts.mjs prove --base HEAD~1
+# cwd h1-outside-projects, exit 1, 1097 ms
+--- stdout
+
+receipts  base HEAD~1 (08ff174)  ·  test: npm test
+
+  as delivered        tests pass 0.5s
+  change reverted     TESTS STILL PASS 0.5s
+
+  apps/b/greet.ts (new file)
+    ✗ new file     UNPROVEN  tests pass with the whole change reverted   | export const greet = (n: string) => `hi ${n}`;
+  apps/b/vitest.config.ts (new file)
+    ✗ new file     UNPROVEN  tests pass with the whole change reverted   | export default {};
+
+  0/2 changes proven (0%)  ·  2 need review
+  The tests pass even with the whole change reverted. They prove nothing about it.
+
+--- stderr
+receipts: running tests on the change as delivered: npm test
+receipts: running tests with every source change reverted

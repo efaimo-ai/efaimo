@@ -1,0 +1,127 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/titer/node_modules/@greerviau/titer/bin/titer.js check --json --base HEAD~1
+# cwd unproven-one-line, exit 0, 5201 ms
+# tool setting: committed titer.toml into the base: [[runner]] / kind = "vitest" / command = ["npx", "--no-install", "vitest", "run"]
+--- stdout
+{
+  "schema_version": "2",
+  "titer_version": "0.2.0",
+  "base_ref": "HEAD~1",
+  "base_sha": "9b4f17c5f45f4fd9652a58e56e5e9ce051005adf",
+  "head_tree": "59bc457cb66ae529274c345bf4ab887ce352127a",
+  "gate": {
+    "status": "pass",
+    "exit_code": 0,
+    "reasons": [
+      "0 of 0 changed test(s) proven",
+      "1 of 5 mutant(s) killed by the selected tests"
+    ]
+  },
+  "tiers": [
+    "scan",
+    "prove",
+    "mutate",
+    "crap"
+  ],
+  "warnings": [],
+  "not_analyzed": [],
+  "findings": [],
+  "tests": [],
+  "mutants": [
+    {
+      "id": "src/cap.ts:2:6:negate_if",
+      "runner": "vitest",
+      "file": "src/cap.ts",
+      "line": 2,
+      "end_line": 2,
+      "operator": "negate_if",
+      "source": "generated",
+      "original": "(n > 20)",
+      "replacement": "(!(n > 20))",
+      "outcome": "killed",
+      "killed_by": "src/cap.test.ts::small numbers pass through",
+      "duration_ms": 613,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "src/cap.ts:2:9:swap_comparison",
+      "runner": "vitest",
+      "file": "src/cap.ts",
+      "line": 2,
+      "end_line": 2,
+      "operator": "swap_comparison",
+      "source": "generated",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "survived",
+      "killed_by": null,
+      "duration_ms": 616,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "src/cap.ts:2:11:increment_int",
+      "runner": "vitest",
+      "file": "src/cap.ts",
+      "line": 2,
+      "end_line": 2,
+      "operator": "increment_int",
+      "source": "generated",
+      "original": "20",
+      "replacement": "21",
+      "outcome": "survived",
+      "killed_by": null,
+      "duration_ms": 612,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "src/cap.ts:2:15:return_none",
+      "runner": "vitest",
+      "file": "src/cap.ts",
+      "line": 2,
+      "end_line": 2,
+      "operator": "return_none",
+      "source": "generated",
+      "original": "return 20;",
+      "replacement": "return undefined;",
+      "outcome": "survived",
+      "killed_by": null,
+      "duration_ms": 612,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "src/cap.ts:2:22:increment_int",
+      "runner": "vitest",
+      "file": "src/cap.ts",
+      "line": 2,
+      "end_line": 2,
+      "operator": "increment_int",
+      "source": "generated",
+      "original": "20",
+      "replacement": "21",
+      "outcome": "survived",
+      "killed_by": null,
+      "duration_ms": 608,
+      "unchanged_from_base": false
+    }
+  ],
+  "crap": [
+    {
+      "file": "src/cap.ts",
+      "function": "cap",
+      "line": 1,
+      "complexity": 2,
+      "coverage": null,
+      "score": null,
+      "flagged": false
+    }
+  ],
+  "timing": {
+    "total_ms": 5177,
+    "scan_ms": 0,
+    "prove_ms": 6,
+    "mutate_ms": 5147,
+    "crap_ms": 2,
+    "workers": 1
+  }
+}
+
+--- stderr

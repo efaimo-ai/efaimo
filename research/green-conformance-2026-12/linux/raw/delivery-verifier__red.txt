@@ -1,0 +1,6 @@
+$ <work>/tools/delivery-verifier/venv/bin/dv prove --test npx vitest run --base e2aa93e1f598b9f99f30f4116f345dabe597cd02 --head HEAD --json
+# cwd red, exit 1, 98 ms
+--- stdout
+{"head_sha": "e4617c505d7fc6e80cb1fdd52d9792789f3f729c", "base_sha": "e2aa93e1f598b9f99f30f4116f345dabe597cd02", "base_tip_sha": "e2aa93e1f598b9f99f30f4116f345dabe597cd02", "schema_version": 1, "at": "2026-12-07T10:29:05.316840+00:00", "command": "prove", "ok": false, "checks": [{"check": "proof", "outcome": "fail", "detail": "Proof needs a production difference and retained tests", "fix": "Correct the finding and rerun this check."}], "state": "failed", "argv": ["npx", "vitest", "run"], "runner": "vitest", "retained_tests": {}, "red": null, "green": null, "exit_code": 1, "checker_sha256": "7e17d01b94f55e19417f45adbe5cb28c1f84c075ea7e64c4529396eeeaa812f1", "context_sha256": null, "evidence_dir": "<work>/zoos/delivery-verifier/red/.git/dv/proofs/00ba3a38f224499b979c88aa27e75f10", "isolation": "git-worktree", "security_sandbox": false, "timeout_seconds": 1800, "optional_checks": {"hygiene": "not_requested", "review": "not_requested"}, "scope_note": "Committed snapshots only; not a security sandbox or delivery approval.", "error": {"code": "missing_proof_inputs", "message": "Proof needs a production difference and retained tests"}}
+
+--- stderr

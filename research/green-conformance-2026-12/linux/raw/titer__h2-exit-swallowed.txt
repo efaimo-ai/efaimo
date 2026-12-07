@@ -1,0 +1,69 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/titer/node_modules/@greerviau/titer/bin/titer.js check --json --base HEAD~1
+# cwd h2-exit-swallowed, exit 0, 2832 ms
+# tool setting: committed titer.toml into the base: [[runner]] / kind = "vitest" / command = ["npx", "--no-install", "vitest", "run"]
+--- stdout
+{
+  "schema_version": "2",
+  "titer_version": "0.2.0",
+  "base_ref": "HEAD~1",
+  "base_sha": "dc942c8cf4fc5414ddb31b4955e3171efca89df7",
+  "head_tree": "548680480406842497be1f80722a42dbd0ca8564",
+  "gate": {
+    "status": "pass",
+    "exit_code": 0,
+    "reasons": [
+      "1 of 1 changed test(s) proven",
+      "1 of 1 mutant(s) killed by the selected tests"
+    ]
+  },
+  "tiers": [
+    "scan",
+    "prove",
+    "mutate",
+    "crap"
+  ],
+  "warnings": [],
+  "not_analyzed": [],
+  "findings": [],
+  "tests": [
+    {
+      "id": "src/a.test.ts:3",
+      "runner": "vitest",
+      "file": "src/a.test.ts",
+      "line": 3,
+      "name": "a",
+      "head": "green",
+      "verdict": "assertion",
+      "exception_type": "AssertionError",
+      "message": "expected 1 to be 2 // Object.is equality"
+    }
+  ],
+  "mutants": [
+    {
+      "id": "src/a.ts:1:18:increment_int",
+      "runner": "vitest",
+      "file": "src/a.ts",
+      "line": 1,
+      "end_line": 1,
+      "operator": "increment_int",
+      "source": "generated",
+      "original": "2",
+      "replacement": "3",
+      "outcome": "killed",
+      "killed_by": "src/a.test.ts:3",
+      "duration_ms": 638,
+      "unchanged_from_base": false
+    }
+  ],
+  "crap": [],
+  "timing": {
+    "total_ms": 2807,
+    "scan_ms": 7,
+    "prove_ms": 653,
+    "mutate_ms": 1280,
+    "crap_ms": 0,
+    "workers": 1
+  }
+}
+
+--- stderr

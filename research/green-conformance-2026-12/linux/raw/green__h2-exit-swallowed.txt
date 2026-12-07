@@ -1,0 +1,116 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <cli>/dist/cli.js green --json --no-cache
+# cwd h2-exit-swallowed, exit 1, 1459 ms
+--- stdout
+{
+  "tool": "efaimo",
+  "version": "0.7.0",
+  "kind": "green",
+  "generatedAt": "2026-12-07T10:25:50.724Z",
+  "data": {
+    "schema": "efaimo.green/0",
+    "rules": "green-levels@0",
+    "change": {
+      "base": "f131211bd05b0577f06166deb06d6bca86780831",
+      "head": "65df35b90aa6eac17558174b959e546a5e6d452e",
+      "dirty": false,
+      "baseWhy": "last commit",
+      "tree": "30d83f520c70b7ba714be92b9da1fdbff3d9cb31bc58b5659c0bdeb0eeecb5b9",
+      "tests": [
+        "src/a.test.ts"
+      ],
+      "deletedTests": [],
+      "sources": [
+        "src/a.ts"
+      ],
+      "config": [],
+      "other": 0
+    },
+    "check": {
+      "label": "npm test",
+      "script": "vitest run || exit 0",
+      "dir": "",
+      "runner": "vitest",
+      "version": "4.1.12",
+      "wrapped": true,
+      "asWritten": "vitest run || exit 0"
+    },
+    "run": {
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "files": 1,
+      "ms": 509,
+      "failedStep": null,
+      "timedOut": false,
+      "tail": null
+    },
+    "inventory": {
+      "changed": [
+        "src/a.test.ts"
+      ],
+      "missing": [],
+      "skippedOnly": []
+    },
+    "canary": {
+      "spots": [
+        {
+          "folder": "src",
+          "file": "src/__efaimo_canary_e5aa3dd7__.test.ts",
+          "control": false,
+          "result": "failed"
+        }
+      ],
+      "exit": 1,
+      "asWrittenExit": 0,
+      "ms": 579
+    },
+    "cause": {
+      "step": {
+        "what": "package.json:6",
+        "result": "\"test\": \"vitest run || exit 0\""
+      },
+      "notes": [
+        "package.json:6: || exit replaces a failing exit code with 0"
+      ],
+      "via": "hint"
+    },
+    "hints": {
+      "read": [
+        "package.json"
+      ],
+      "found": [
+        {
+          "kind": "exit-swallowed",
+          "file": "package.json",
+          "line": 6,
+          "text": "\"test\": \"vitest run || exit 0\"",
+          "why": "|| exit replaces a failing exit code with 0"
+        }
+      ],
+      "unread": []
+    },
+    "reverse": null,
+    "mutate": null,
+    "reach": null,
+    "verdict": {
+      "status": "hollow",
+      "code": "H2",
+      "rule": "h2-deaf@1",
+      "level": 2,
+      "reason": "a planted failing test did not turn npm test red"
+    },
+    "gaps": [],
+    "replay": "a9162c3e1b3dea57a0848ada225de0338124bc45faa19a5524ac95c5c398b291",
+    "witness": null,
+    "cache": {
+      "key": "f542d22fb41bf0e2db55bf58f92edbd849ffe681a8ae0f09d5e2ef8e6a9d79de",
+      "hit": false,
+      "at": null,
+      "ms": null
+    },
+    "ms": 1279
+  }
+}
+
+--- stderr

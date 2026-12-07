@@ -1,0 +1,18 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/receipts/node_modules/receipts-cli/bin/receipts.mjs prove --base HEAD~1
+# cwd h4-indifferent, exit 1, 1077 ms
+--- stdout
+
+receipts  base HEAD~1 (329ba0f)  ·  test: npm test
+
+  as delivered        tests pass 0.5s
+  change reverted     TESTS STILL PASS 0.5s
+
+  src/fmt.ts
+    ✗ L2-6         UNPROVEN  tests pass with the whole change reverted   | export function label(n: number) {
+
+  0/1 changes proven (0%)  ·  1 need review
+  The tests pass even with the whole change reverted. They prove nothing about it.
+
+--- stderr
+receipts: running tests on the change as delivered: npm test
+receipts: running tests with every source change reverted

@@ -1,0 +1,6 @@
+$ C:\Program Files\nodejs\node.exe <work>\tools\truedone\node_modules\truedone\truedone.mjs --json
+# cwd h4-indifferent, exit 0, 798 ms
+--- stdout
+{"schema":"truedone.verdict/1","verdict":"unrun","label":"truedone:unrun","partial":false,"reasons":[{"check":"unrun","file":"src/fmt.test.ts","message":"Tests in src/fmt.test.ts changed and have not been run.","verdict":"unrun"}],"next":"Run the changed tests: the next rung."}
+
+--- stderr

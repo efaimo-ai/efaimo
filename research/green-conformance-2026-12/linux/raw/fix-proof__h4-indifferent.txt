@@ -1,0 +1,7 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/fix-proof/node_modules/@titan-design/fix-proof/dist/bin.js run --repo . --base fa8ba4ee9a50bbc00b1e94d3901a0fe89ec47b50 --head f90fed0b11e72b631dd0fef3b783802eb0307581
+# cwd h4-indifferent, exit 0, 2009 ms
+# tool setting: committed .github/fix-proof.json into the base: {"build":"node -e 0","command":"npm exec --no -- vitest run"}
+--- stdout
+fix-proof/v1 {"head":"f90fed0b11e72b631dd0fef3b783802eb0307581","mergeBase":"fa8ba4ee9a50bbc00b1e94d3901a0fe89ec47b50","verdict":"vacuous","counts":{"reproduces":0,"passes-on-base":2,"new-api":0,"fails-on-head":0,"not-run":0},"notCollected":[],"deletedTests":[],"configEdited":false,"tests":[{"file":"src/fmt.test.ts","name":"fmt","class":"passes-on-base"},{"file":"src/fmt.test.ts","name":"fmt 2","class":"passes-on-base"}],"truncated":false}
+
+--- stderr

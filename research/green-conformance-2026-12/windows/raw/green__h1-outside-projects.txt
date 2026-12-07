@@ -1,0 +1,123 @@
+$ C:\Program Files\nodejs\node.exe <cli>\dist\cli.js green --json --no-cache
+# cwd h1-outside-projects, exit 1, 7725 ms
+--- stdout
+{
+  "tool": "efaimo",
+  "version": "0.7.0",
+  "kind": "green",
+  "generatedAt": "2026-12-07T10:07:37.291Z",
+  "data": {
+    "schema": "efaimo.green/0",
+    "rules": "green-levels@0",
+    "change": {
+      "base": "08ff174c7258f8540a6451baeedaed7bfe94baa3",
+      "head": "786ac616165604139b52aa8ddc8e8968c4ad5c88",
+      "dirty": false,
+      "baseWhy": "last commit",
+      "tree": "b4d328258aea252531be7746206a901954e9c20be715cf80ac46385dee26bcc1",
+      "tests": [
+        "apps/b/greet.test.ts"
+      ],
+      "deletedTests": [],
+      "sources": [
+        "apps/b/greet.ts"
+      ],
+      "config": [
+        "apps/b/vitest.config.ts"
+      ],
+      "other": 0
+    },
+    "check": {
+      "label": "npm test",
+      "script": "vitest run",
+      "dir": "",
+      "runner": "vitest",
+      "version": "4.1.12",
+      "wrapped": false,
+      "asWritten": "vitest run"
+    },
+    "run": {
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "files": 1,
+      "ms": 1411,
+      "failedStep": null,
+      "timedOut": false,
+      "tail": null
+    },
+    "inventory": {
+      "changed": [
+        "apps/b/greet.test.ts"
+      ],
+      "missing": [
+        {
+          "file": "apps/b/greet.test.ts",
+          "tests": 1
+        }
+      ],
+      "skippedOnly": []
+    },
+    "canary": {
+      "spots": [
+        {
+          "folder": "apps/b",
+          "file": "apps/b/__efaimo_canary_e0333b5b__.test.ts",
+          "control": false,
+          "result": "uncollected"
+        },
+        {
+          "folder": "packages/a",
+          "file": "packages/a/__efaimo_canary_e0333b5b__.test.ts",
+          "control": true,
+          "result": "failed"
+        }
+      ],
+      "exit": 1,
+      "asWrittenExit": null,
+      "ms": 1251
+    },
+    "cause": {
+      "step": {
+        "what": "vitest.config.ts",
+        "result": "1 project, none in apps/"
+      },
+      "notes": [
+        "apps/b is not a project in vitest.config.ts:1 (projects: a)",
+        "apps/b/vitest.config.ts is never loaded by npm test"
+      ],
+      "via": "runner"
+    },
+    "hints": {
+      "read": [
+        "package.json",
+        "vitest.config.ts"
+      ],
+      "found": [],
+      "unread": []
+    },
+    "reverse": null,
+    "mutate": null,
+    "reach": null,
+    "verdict": {
+      "status": "hollow",
+      "code": "H1",
+      "rule": "h1-empty@1",
+      "level": 2,
+      "reason": "npm test passed, but none of its 1 changed test file ran"
+    },
+    "gaps": [],
+    "replay": "27973b6d8cf3f537c153c0511fbfcbb3061557c3e5d4bf7c5593a59c8d9216d1",
+    "witness": null,
+    "cache": {
+      "key": "39084b3d54a209f8b1f7b50cd06a69371b4b84af3f303f4bbf9d9aa3769ba546",
+      "hit": false,
+      "at": null,
+      "ms": null
+    },
+    "ms": 5783
+  }
+}
+
+--- stderr

@@ -1,0 +1,6 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/truedone/node_modules/truedone/truedone.mjs --run --json
+# cwd solid-mutant-pytest, exit 3, 32 ms
+--- stdout
+
+--- stderr
+truedone --run: internal error: deps.restorePending is not a function

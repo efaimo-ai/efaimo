@@ -1,0 +1,7 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/fix-proof/node_modules/@titan-design/fix-proof/dist/bin.js run --repo . --base fa8ba4ee9a50bbc00b1e94d3901a0fe89ec47b50 --head 33c195669c1cc6024d56de483e81cb90c53baee0
+# cwd h3-unreached, exit 0, 158 ms
+# tool setting: committed .github/fix-proof.json into the base: {"build":"node -e 0","command":"npm exec --no -- vitest run"}
+--- stdout
+fix-proof/v1 {"head":"33c195669c1cc6024d56de483e81cb90c53baee0","mergeBase":"fa8ba4ee9a50bbc00b1e94d3901a0fe89ec47b50","verdict":"no-tests","counts":{"reproduces":0,"passes-on-base":0,"new-api":0,"fails-on-head":0,"not-run":0},"notCollected":[],"deletedTests":[],"configEdited":false,"tests":[],"truncated":false}
+
+--- stderr

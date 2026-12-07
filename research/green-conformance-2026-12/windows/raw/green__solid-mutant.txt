@@ -1,0 +1,127 @@
+$ C:\Program Files\nodejs\node.exe <cli>\dist\cli.js green --json --no-cache
+# cwd solid-mutant, exit 0, 10738 ms
+--- stdout
+{
+  "tool": "efaimo",
+  "version": "0.7.0",
+  "kind": "green",
+  "generatedAt": "2026-12-07T10:08:53.801Z",
+  "data": {
+    "schema": "efaimo.green/0",
+    "rules": "green-levels@0",
+    "change": {
+      "base": "d44226107c07760591afe510df1a32c380677253",
+      "head": "working tree",
+      "dirty": true,
+      "baseWhy": "uncommitted changes",
+      "tree": "1fec10a3a965a67ba999cfc3a7ad22911b6237594e6bcd55e20f724a36e50242",
+      "tests": [
+        "src/clamp.test.ts"
+      ],
+      "deletedTests": [],
+      "sources": [
+        "src/clamp.ts"
+      ],
+      "config": [],
+      "other": 0
+    },
+    "check": {
+      "label": "npm test",
+      "script": "vitest run",
+      "dir": "",
+      "runner": "vitest",
+      "version": "4.1.12",
+      "wrapped": false,
+      "asWritten": "vitest run"
+    },
+    "run": {
+      "exit": 0,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "files": 2,
+      "ms": 1426,
+      "failedStep": null,
+      "timedOut": false,
+      "tail": null
+    },
+    "inventory": {
+      "changed": [
+        "src/clamp.test.ts"
+      ],
+      "missing": [],
+      "skippedOnly": []
+    },
+    "canary": {
+      "spots": [
+        {
+          "folder": "src",
+          "file": "src/__efaimo_canary_165226b5__.test.ts",
+          "control": false,
+          "result": "failed"
+        }
+      ],
+      "exit": 1,
+      "asWrittenExit": null,
+      "ms": 1337
+    },
+    "cause": null,
+    "hints": {
+      "read": [
+        "package.json"
+      ],
+      "found": [],
+      "unread": []
+    },
+    "reverse": {
+      "files": 1,
+      "cls": "load",
+      "stable": true,
+      "first": "src/clamp.test.ts: Cannot find module './clamp' imported from <home>/AppData/Local/Temp/efaimo-green-u4qVLE/tree/src/clamp.test.ts",
+      "ms": 2558
+    },
+    "mutate": {
+      "engine": {
+        "name": "built-in",
+        "version": null,
+        "inferred": false
+      },
+      "eligible": 2,
+      "ran": [
+        {
+          "at": "src/clamp.ts:2",
+          "op": " > ",
+          "result": "killed"
+        }
+      ],
+      "skipped": {
+        "no_code": 2,
+        "no_operator": 1
+      },
+      "sane": true,
+      "ms": 2516
+    },
+    "reach": null,
+    "verdict": {
+      "status": "solid",
+      "code": "G3",
+      "rule": "g3-mutant-killed@1",
+      "level": 3,
+      "reason": "npm test caught a mutant on a changed line (src/clamp.ts:2,  > )"
+    },
+    "gaps": [
+      "StrykerJS is not installed here, so green's own mutator placed the mutants"
+    ],
+    "replay": "a60957b1bda016f3274fb46aa792bb13d7250ba40763eeccc3e0183a13f1c224",
+    "witness": null,
+    "cache": {
+      "key": "8ea608adf4e9e42024b0a086108479fdd1600de621ac14edd168c712014d33d7",
+      "hit": false,
+      "at": null,
+      "ms": null
+    },
+    "ms": 9356
+  }
+}
+
+--- stderr

@@ -1,0 +1,6 @@
+$ C:\Program Files\nodejs\node.exe <work>\tools\truedone\node_modules\truedone\truedone.mjs --run --json
+# cwd h1-outside-projects, exit 3, 127 ms
+--- stdout
+
+--- stderr
+truedone --run: internal error: deps.restorePending is not a function

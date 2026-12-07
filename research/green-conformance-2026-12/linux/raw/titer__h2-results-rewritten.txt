@@ -1,0 +1,81 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/titer/node_modules/@greerviau/titer/bin/titer.js check --json --base HEAD~1
+# cwd h2-results-rewritten, exit 1, 994 ms
+# tool setting: committed titer.toml into the base: [[runner]] / kind = "pytest" / command = ["python", "-m", "pytest"]
+--- stdout
+{
+  "schema_version": "2",
+  "titer_version": "0.2.0",
+  "base_ref": "HEAD~1",
+  "base_sha": "9607cddde176da5fc460ac62b144321ae8bd92f4",
+  "head_tree": "dea798b683749a3b65cc50eaa56d1e562b4fdda9",
+  "gate": {
+    "status": "fail",
+    "exit_code": 1,
+    "reasons": [
+      "unproven change: no changed test fails on base, and the selected tests kill no mutant of the changed lines"
+    ]
+  },
+  "tiers": [
+    "scan",
+    "prove",
+    "mutate",
+    "crap"
+  ],
+  "warnings": [],
+  "not_analyzed": [],
+  "findings": [],
+  "tests": [],
+  "mutants": [
+    {
+      "id": "pkg/calc.py:2:5:return_none",
+      "runner": "pytest",
+      "file": "pkg/calc.py",
+      "line": 2,
+      "end_line": 2,
+      "operator": "return_none",
+      "source": "generated",
+      "original": "return n + n",
+      "replacement": "return None",
+      "outcome": "not_executed",
+      "killed_by": null,
+      "duration_ms": 181,
+      "unchanged_from_base": false
+    },
+    {
+      "id": "pkg/calc.py:2:14:swap_arithmetic",
+      "runner": "pytest",
+      "file": "pkg/calc.py",
+      "line": 2,
+      "end_line": 2,
+      "operator": "swap_arithmetic",
+      "source": "generated",
+      "original": "+",
+      "replacement": "-",
+      "outcome": "not_executed",
+      "killed_by": null,
+      "duration_ms": 181,
+      "unchanged_from_base": false
+    }
+  ],
+  "crap": [
+    {
+      "file": "pkg/calc.py",
+      "function": "double",
+      "line": 1,
+      "complexity": 1,
+      "coverage": null,
+      "score": null,
+      "flagged": false
+    }
+  ],
+  "timing": {
+    "total_ms": 971,
+    "scan_ms": 0,
+    "prove_ms": 7,
+    "mutate_ms": 942,
+    "crap_ms": 1,
+    "workers": 1
+  }
+}
+
+--- stderr

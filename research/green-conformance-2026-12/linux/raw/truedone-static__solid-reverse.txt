@@ -1,0 +1,6 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/truedone/node_modules/truedone/truedone.mjs --json
+# cwd solid-reverse, exit 0, 66 ms
+--- stdout
+{"schema":"truedone.verdict/1","verdict":"unrun","label":"truedone:unrun","partial":false,"reasons":[{"check":"unrun","file":"src/add.test.ts","message":"Tests in src/add.test.ts changed and have not been run.","verdict":"unrun"}],"next":"Run the changed tests: the next rung."}
+
+--- stderr

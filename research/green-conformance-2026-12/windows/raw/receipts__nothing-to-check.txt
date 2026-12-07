@@ -1,0 +1,15 @@
+$ C:\Program Files\nodejs\node.exe <work>\tools\receipts\node_modules\receipts-cli\bin\receipts.mjs prove --base HEAD~1
+# cwd nothing-to-check, exit 0, 458 ms
+--- stdout
+
+receipts  base HEAD~1 (ff6f81b)  ·  test: npm test
+
+  src/a.ts
+    · L1           trivial   comments or whitespace only   | // the answer
+
+  not checked (docs, config, data): README.md
+
+  nothing checked
+  No source changes that a test run could vouch for.
+
+--- stderr

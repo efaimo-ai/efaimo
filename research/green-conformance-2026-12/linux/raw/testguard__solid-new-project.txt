@@ -1,0 +1,27 @@
+$ <work>/tools/testguard/venv/bin/testguard audit --range HEAD~1..HEAD --json -q --no-color --no-auto-symlink npm test
+# cwd solid-new-project, exit 1, 1947 ms
+--- stdout
+{
+  "verdict": "fail",
+  "score": 60,
+  "baseline_passed": true,
+  "baseline_duration_ms": 646,
+  "impl_file_count": 2,
+  "test_file_count": 1,
+  "f2p": {
+    "status": "vacuous_pass",
+    "duration_ms": 533,
+    "detail": "Tests STILL PASSED with all implementation edits reverted!"
+  },
+  "mutations": {
+    "total": 1,
+    "killed": 1,
+    "survived": 0,
+    "kill_rate_pct": 100.0,
+    "surviving": []
+  },
+  "slop_findings": [],
+  "elapsed_ms": 1860
+}
+
+--- stderr

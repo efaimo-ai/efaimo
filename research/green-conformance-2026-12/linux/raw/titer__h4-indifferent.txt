@@ -1,0 +1,52 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/titer/node_modules/@greerviau/titer/bin/titer.js check --json --base HEAD~1
+# cwd h4-indifferent, exit 1, 10651 ms
+# tool setting: committed titer.toml into the base: [[runner]] / kind = "vitest" / command = ["npx", "--no-install", "vitest", "run"]
+--- stdout
+{
+  "schema_version": "2",
+  "titer_version": "0.2.0",
+  "base_ref": "HEAD~1",
+  "base_sha": "eb249f39c06982c45576c11cd7d15f752ad1beb5",
+  "head_tree": "f421d54e0a77a3a8364cf70aba6250b82b252aee",
+  "gate": {
+    "status": "fail",
+    "exit_code": 1,
+    "reasons": [
+      "unproven change: no changed test fails on base, and the selected tests kill no mutant of the changed lines"
+    ]
+  },
+  "tiers": [
+    "scan",
+    "prove",
+    "mutate",
+    "crap"
+  ],
+  "warnings": [],
+  "not_analyzed": [],
+  "findings": [],
+  "tests": [
+    {
+      "id": "src/fmt.test.ts:4",
+      "runner": "vitest",
+      "verdict": "passes_on_base",
+      "function": "label",
+      "line": 2,
+      "complexity": 4,
+      "coverage": null,
+      "score": null,
+      "flagged": false
+    }
+  ],
+  "timing": {
+    "total_ms": 10628,
+    "scan_ms": 7,
+    "prove_ms": 623,
+    "mutate_ms": 9147,
+    "crap_ms": 2,
+    "workers": 1
+  }
+}
+
+--- stderr
+
+[trimmed by run.mjs: 229 lines in the original, the lines above carry the verdict]

@@ -1,0 +1,6 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/truedone/node_modules/truedone/truedone.mjs --json
+# cwd h1-outside-projects, exit 0, 68 ms
+--- stdout
+{"schema":"truedone.verdict/1","verdict":"review","label":"truedone:review","partial":false,"reasons":[{"check":"runner_config","file":"apps/b/vitest.config.ts","message":"Runner config apps/b/vitest.config.ts changed.","verdict":"review"},{"check":"unrun","file":"apps/b/greet.test.ts","message":"Tests in apps/b/greet.test.ts changed and have not been run.","verdict":"unrun"}],"next":"Confirm the runner config change is intended."}
+
+--- stderr

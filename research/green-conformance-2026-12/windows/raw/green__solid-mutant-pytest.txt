@@ -1,0 +1,124 @@
+$ C:\Program Files\nodejs\node.exe <cli>\dist\cli.js green --json --no-cache
+# cwd solid-mutant-pytest, exit 0, 11810 ms
+--- stdout
+{
+  "tool": "efaimo",
+  "version": "0.7.0",
+  "kind": "green",
+  "generatedAt": "2026-12-07T10:08:42.949Z",
+  "data": {
+    "schema": "efaimo.green/0",
+    "rules": "green-levels@0",
+    "change": {
+      "base": "f3bbc7cb5f17880e5534d983037d2e47f403cd87",
+      "head": "7f734d688cde8940e16bd58215c84cca021bc2e7",
+      "dirty": false,
+      "baseWhy": "last commit",
+      "tree": "c944429d5048a4e8ccb96c2eeb037404bd4c60f61283649b2a69dfbcd6f46465",
+      "tests": [
+        "tests/test_clamp.py"
+      ],
+      "deletedTests": [],
+      "sources": [
+        "pkg/clamp.py"
+      ],
+      "config": [],
+      "other": 0
+    },
+    "check": {
+      "label": "pytest",
+      "script": "pytest",
+      "dir": "",
+      "runner": "pytest",
+      "version": "9.1.0",
+      "wrapped": false,
+      "asWritten": "pytest"
+    },
+    "run": {
+      "exit": 0,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "files": 2,
+      "ms": 1089,
+      "failedStep": null,
+      "timedOut": false,
+      "tail": null
+    },
+    "inventory": {
+      "changed": [
+        "tests/test_clamp.py"
+      ],
+      "missing": [],
+      "skippedOnly": []
+    },
+    "canary": {
+      "spots": [
+        {
+          "folder": "tests",
+          "file": "tests/test_efaimo_canary_94fd5b23.py",
+          "control": false,
+          "result": "failed"
+        }
+      ],
+      "exit": 1,
+      "asWrittenExit": null,
+      "ms": 1509
+    },
+    "cause": null,
+    "hints": {
+      "read": [
+        "pytest.ini"
+      ],
+      "found": [],
+      "unread": []
+    },
+    "reverse": {
+      "files": 1,
+      "cls": "load",
+      "stable": true,
+      "first": "tests/test_clamp.py: ImportError while importing test module '<home>\\AppData\\Local\\Temp\\efaimo-green-PWlSfJ\\tree\\tests\\test_clamp.py'.",
+      "ms": 3247
+    },
+    "mutate": {
+      "engine": {
+        "name": "built-in",
+        "version": null,
+        "inferred": false
+      },
+      "eligible": 3,
+      "ran": [
+        {
+          "at": "pkg/clamp.py:2",
+          "op": " > ",
+          "result": "killed"
+        }
+      ],
+      "skipped": {
+        "no_operator": 1
+      },
+      "sane": true,
+      "ms": 3107
+    },
+    "reach": null,
+    "verdict": {
+      "status": "solid",
+      "code": "G3",
+      "rule": "g3-mutant-killed@1",
+      "level": 3,
+      "reason": "pytest caught a mutant on a changed line (pkg/clamp.py:2,  > )"
+    },
+    "gaps": [],
+    "replay": "000eea6658418c86219fd8b6d740df851eb874133b66f2c3185fa37a82ae817a",
+    "witness": null,
+    "cache": {
+      "key": "4e52c5cdf1401ced7868c667a8bd2d58e3914a60f5f39633972d1e31bd4c57d8",
+      "hit": false,
+      "at": null,
+      "ms": null
+    },
+    "ms": 10760
+  }
+}
+
+--- stderr

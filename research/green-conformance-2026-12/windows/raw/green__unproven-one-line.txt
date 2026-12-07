@@ -1,0 +1,114 @@
+$ C:\Program Files\nodejs\node.exe <cli>\dist\cli.js green --json --no-cache
+# cwd unproven-one-line, exit 0, 8083 ms
+--- stdout
+{
+  "tool": "efaimo",
+  "version": "0.7.0",
+  "kind": "green",
+  "generatedAt": "2026-12-07T10:09:25.063Z",
+  "data": {
+    "schema": "efaimo.green/0",
+    "rules": "green-levels@0",
+    "change": {
+      "base": "acc07b054375957e5b676f54853d648f1d559627",
+      "head": "c176e057daf042fa073e676e86473c4513957b9b",
+      "dirty": false,
+      "baseWhy": "last commit",
+      "tree": "8e4a0b0161fac789c85d2f070c706812a6d70cdf73a8476242f858f7d5e95f56",
+      "tests": [],
+      "deletedTests": [],
+      "sources": [
+        "src/cap.ts"
+      ],
+      "config": [],
+      "other": 0
+    },
+    "check": {
+      "label": "npm test",
+      "script": "vitest run",
+      "dir": "",
+      "runner": "vitest",
+      "version": "4.1.12",
+      "wrapped": false,
+      "asWritten": "vitest run"
+    },
+    "run": {
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "files": 1,
+      "ms": 1302,
+      "failedStep": null,
+      "timedOut": false,
+      "tail": null
+    },
+    "inventory": {
+      "changed": [],
+      "missing": [],
+      "skippedOnly": []
+    },
+    "canary": {
+      "spots": [
+        {
+          "folder": "src",
+          "file": "src/__efaimo_canary_9ab5b0b5__.test.ts",
+          "control": true,
+          "result": "failed"
+        }
+      ],
+      "exit": 1,
+      "asWrittenExit": null,
+      "ms": 1482
+    },
+    "cause": null,
+    "hints": {
+      "read": [
+        "package.json"
+      ],
+      "found": [],
+      "unread": []
+    },
+    "reverse": null,
+    "mutate": {
+      "engine": {
+        "name": "built-in",
+        "version": null,
+        "inferred": false
+      },
+      "eligible": 1,
+      "ran": [
+        {
+          "at": "src/cap.ts:2",
+          "op": " > ",
+          "result": "survived"
+        }
+      ],
+      "skipped": {},
+      "sane": true,
+      "ms": 2955
+    },
+    "reach": null,
+    "verdict": {
+      "status": "unproven",
+      "code": "G2",
+      "rule": null,
+      "level": 2,
+      "reason": "npm test ran 1 test and can fail, but 1 mutant on changed lines survived, none was caught"
+    },
+    "gaps": [
+      "StrykerJS is not installed here, so green's own mutator placed the mutants"
+    ],
+    "replay": "36ac579fd63fc5b4deaed688e3c8fea834c1852282624b447b5def9cbb6220ac",
+    "witness": null,
+    "cache": {
+      "key": "8ccb12670182f1e806c04eceef8d64d1aa5cbcada5a58ac3461dd21b753633c9",
+      "hit": false,
+      "at": null,
+      "ms": null
+    },
+    "ms": 7073
+  }
+}
+
+--- stderr

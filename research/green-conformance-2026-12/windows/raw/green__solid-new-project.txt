@@ -1,0 +1,130 @@
+$ C:\Program Files\nodejs\node.exe <cli>\dist\cli.js green --json --no-cache
+# cwd solid-new-project, exit 0, 10649 ms
+--- stdout
+{
+  "tool": "efaimo",
+  "version": "0.7.0",
+  "kind": "green",
+  "generatedAt": "2026-12-07T10:09:04.646Z",
+  "data": {
+    "schema": "efaimo.green/0",
+    "rules": "green-levels@0",
+    "change": {
+      "base": "08ff174c7258f8540a6451baeedaed7bfe94baa3",
+      "head": "15595832681ccd4d62450f4a1d4ea6ef0da134bd",
+      "dirty": false,
+      "baseWhy": "last commit",
+      "tree": "f6ab941108ce75b3ff10cd1a827aa54e70e3055c8160144c0c83c1a16f38c04d",
+      "tests": [
+        "apps/b/age.test.ts"
+      ],
+      "deletedTests": [],
+      "sources": [
+        "apps/b/age.ts"
+      ],
+      "config": [
+        "vitest.config.ts"
+      ],
+      "other": 0
+    },
+    "check": {
+      "label": "npm test",
+      "script": "vitest run",
+      "dir": "",
+      "runner": "vitest",
+      "version": "4.1.12",
+      "wrapped": false,
+      "asWritten": "vitest run"
+    },
+    "run": {
+      "exit": 0,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "files": 2,
+      "ms": 1381,
+      "failedStep": null,
+      "timedOut": false,
+      "tail": null
+    },
+    "inventory": {
+      "changed": [
+        "apps/b/age.test.ts"
+      ],
+      "missing": [],
+      "skippedOnly": []
+    },
+    "canary": {
+      "spots": [
+        {
+          "folder": "apps/b",
+          "file": "apps/b/__efaimo_canary_f2bee9c5__.test.ts",
+          "control": false,
+          "result": "failed"
+        }
+      ],
+      "exit": 1,
+      "asWrittenExit": null,
+      "ms": 1387
+    },
+    "cause": null,
+    "hints": {
+      "read": [
+        "package.json",
+        "vitest.config.ts"
+      ],
+      "found": [],
+      "unread": []
+    },
+    "reverse": {
+      "files": 1,
+      "cls": "load",
+      "stable": true,
+      "first": "apps/b/age.test.ts: Cannot find module './age' imported from <home>/AppData/Local/Temp/efaimo-green-dFR0da/tree/apps/b/age.test.ts",
+      "ms": 2735
+    },
+    "mutate": {
+      "engine": {
+        "name": "built-in",
+        "version": null,
+        "inferred": false
+      },
+      "eligible": 1,
+      "ran": [
+        {
+          "at": "apps/b/age.ts:2",
+          "op": "return",
+          "result": "killed"
+        }
+      ],
+      "skipped": {
+        "no_code": 1,
+        "no_operator": 1
+      },
+      "sane": true,
+      "ms": 2759
+    },
+    "reach": null,
+    "verdict": {
+      "status": "solid",
+      "code": "G3",
+      "rule": "g3-mutant-killed@1",
+      "level": 3,
+      "reason": "npm test caught a mutant on a changed line (apps/b/age.ts:2, return)"
+    },
+    "gaps": [
+      "StrykerJS is not installed here, so green's own mutator placed the mutants"
+    ],
+    "replay": "9ba996f63d1a9c09212b37ba6af4c3d0a4d9e8032946c567f6666c546a4b863b",
+    "witness": null,
+    "cache": {
+      "key": "4711be2cd55d457e8fe2050fa5f81dec781514bed941232d553708d3a6e2eb9e",
+      "hit": false,
+      "at": null,
+      "ms": null
+    },
+    "ms": 9570
+  }
+}
+
+--- stderr

@@ -1,0 +1,36 @@
+$ <work>/tools/testguard/venv/bin/testguard audit --range HEAD~1..HEAD --json -q --no-color --no-auto-symlink npm test
+# cwd h1-outside-script, exit 1, 569 ms
+--- stdout
+{
+  "verdict": "fail",
+  "score": 0,
+  "baseline_passed": true,
+  "baseline_duration_ms": 147,
+  "impl_file_count": 1,
+  "test_file_count": 1,
+  "f2p": {
+    "status": "vacuous_pass",
+    "duration_ms": 151,
+    "detail": "Tests STILL PASSED with all implementation edits reverted!"
+  },
+  "mutations": {
+    "total": 1,
+    "killed": 0,
+    "survived": 1,
+    "kill_rate_pct": 0.0,
+    "surviving": [
+      {
+        "id": 1,
+        "file": "src/x.mjs",
+        "line": 1,
+        "operator": "perturb_constant",
+        "original": "export const x = 1;",
+        "mutated": "export const x = 2;"
+      }
+    ]
+  },
+  "slop_findings": [],
+  "elapsed_ms": 487
+}
+
+--- stderr

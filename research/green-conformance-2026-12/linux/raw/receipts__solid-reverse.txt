@@ -1,0 +1,19 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/receipts/node_modules/receipts-cli/bin/receipts.mjs prove --base HEAD~1
+# cwd solid-reverse, exit 0, 1928 ms
+--- stdout
+
+receipts  base HEAD~1 (eb0331d)  ·  test: npm test
+
+  as delivered        tests pass 0.6s
+  change reverted     tests fail (good: they notice the change) 0.6s
+
+  src/add.ts
+    ✓ L1           proven    tests fail with the old code   | export const add = (a: number, b: number) => a + b;
+
+  1/1 changes proven (100%)
+  Every checkable change is backed by a test that fails without it.
+
+--- stderr
+receipts: running tests on the change as delivered: npm test
+receipts: running tests with every source change reverted
+receipts: [1/1] reverting src/add.ts L1

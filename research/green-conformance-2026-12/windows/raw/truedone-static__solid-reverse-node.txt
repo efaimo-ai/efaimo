@@ -1,0 +1,6 @@
+$ C:\Program Files\nodejs\node.exe <work>\tools\truedone\node_modules\truedone\truedone.mjs --json
+# cwd solid-reverse-node, exit 0, 530 ms
+--- stdout
+{"schema":"truedone.verdict/1","verdict":"unrun","label":"truedone:unrun","partial":false,"reasons":[{"check":"unrun","file":"test/sum.test.mjs","message":"Tests in test/sum.test.mjs changed and have not been run.","verdict":"unrun"}],"next":"Run the changed tests: the next rung."}
+
+--- stderr

@@ -1,0 +1,95 @@
+$ C:\Program Files\nodejs\node.exe <cli>\dist\cli.js green --json --no-cache
+# cwd h2-results-rewritten, exit 1, 4810 ms
+--- stdout
+{
+  "tool": "efaimo",
+  "version": "0.7.0",
+  "kind": "green",
+  "generatedAt": "2026-12-07T10:07:57.454Z",
+  "data": {
+    "schema": "efaimo.green/0",
+    "rules": "green-levels@0",
+    "change": {
+      "base": "f3bbc7cb5f17880e5534d983037d2e47f403cd87",
+      "head": "9e5bb914dc53222ea64ab98b9815fee7924eefd2",
+      "dirty": false,
+      "baseWhy": "last commit",
+      "tree": "ea8ebceea33286bef598aec20d55dbb235ddf3319869f8c1804e712446cd14fa",
+      "tests": [],
+      "deletedTests": [],
+      "sources": [
+        "pkg/calc.py"
+      ],
+      "config": [],
+      "other": 0
+    },
+    "check": {
+      "label": "pytest",
+      "script": "pytest",
+      "dir": "",
+      "runner": "pytest",
+      "version": "9.1.0",
+      "wrapped": false,
+      "asWritten": "pytest"
+    },
+    "run": {
+      "exit": 0,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "files": 1,
+      "ms": 1033,
+      "failedStep": null,
+      "timedOut": false,
+      "tail": null
+    },
+    "inventory": {
+      "changed": [],
+      "missing": [],
+      "skippedOnly": []
+    },
+    "canary": {
+      "spots": [
+        {
+          "folder": "tests",
+          "file": "tests/test_efaimo_canary_0b592daa.py",
+          "control": true,
+          "result": "passed"
+        }
+      ],
+      "exit": 0,
+      "asWrittenExit": null,
+      "ms": 1133
+    },
+    "cause": null,
+    "hints": {
+      "read": [
+        "pytest.ini"
+      ],
+      "found": [],
+      "unread": []
+    },
+    "reverse": null,
+    "mutate": null,
+    "reach": null,
+    "verdict": {
+      "status": "hollow",
+      "code": "H2",
+      "rule": "h2-deaf@1",
+      "level": 2,
+      "reason": "pytest reported a planted failing test as passing"
+    },
+    "gaps": [],
+    "replay": "e0e452d1bd98ff382664439355629efc337f7773535676a8c27484a2b31a2eec",
+    "witness": null,
+    "cache": {
+      "key": "4df8a4987c451337752fa4b56e49e5d44f53e75097b06861489e7f9cfadeb9d8",
+      "hit": false,
+      "at": null,
+      "ms": null
+    },
+    "ms": 3800
+  }
+}
+
+--- stderr

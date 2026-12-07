@@ -1,0 +1,14 @@
+$ /opt/hostedtoolcache/node/24.13.0/x64/bin/node <work>/tools/fail-first/node_modules/fail-first/bin/fail-first.js --cmd npm exec --no -- vitest run {file}
+# cwd solid-mutant, exit 0, 1267 ms
+--- stdout
+fail-first d4422610 → working tree
+runner: custom  ·  npm exec --no -- vitest run {file}
+source files changed: 1
+
+test file          before  after  verdict
+src/clamp.test.ts  fail    pass   ✔ PROVES
+                   └ before: Error: Cannot find module './clamp' imported from <work>/zoos/fail-first/_tmp/fail-first-before-8cmcDt/src/clamp.test.
+
+OK  1 PROVES
+
+--- stderr
