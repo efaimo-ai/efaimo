@@ -426,7 +426,7 @@ describe("green tripwires", () => {
 });
 
 describe("green sandbox", () => {
-  // a one-commit repository whose change adds a pytest.py that records whether it ran and what it could see
+  // a one-commit repository whose change adds a pytest.py and a re.py that record whether they ran and what they could see
   const repo = () => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "green-sandbox-")));
     const mark = path.join(dir, "..", `${path.basename(dir)}-ran.txt`);
@@ -436,6 +436,8 @@ describe("green sandbox", () => {
     git("add", "-A");
     git("commit", "-qm", "base");
     fs.writeFileSync(path.join(dir, "pytest.py"), `import os\nopen(${JSON.stringify(mark)}, "a").write(repr(os.environ.get("FAKE_TOKEN")) + "\\n")\n__version__ = "0.0.0"\n`);
+    // importlib.metadata imports re, so a probe run from the tree would run this one without importing pytest
+    fs.writeFileSync(path.join(dir, "re.py"), `import os\nopen(${JSON.stringify(mark)}, "a").write("re " + repr(os.environ.get("FAKE_TOKEN")) + "\\n")\n`);
     return { dir, mark, change: resolveChange(dir, { base: "HEAD" }) };
   };
   const planted = { FAKE_TOKEN: "planted", NPM_TOKEN: "planted", npm_config__authToken: "planted", npm_config_userconfig: "planted" };

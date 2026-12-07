@@ -109,4 +109,13 @@ jobs:
         env:
           GREEN_ZOO_JEST: ${{ runner.temp }}/jest/node_modules/jest
           EFAIMO_GREEN_STRYKER: "1"
-        run: pnpm exec vitest run test/green.test.ts test/green.zoo.test.ts test/green.levels.test.ts
+        # The suites skip a runner they cannot find. This job installs all three, so a skip here means an
+        # install went wrong, and the job would otherwise stay green without judging what it is for.
+        run: |
+          pnpm exec vitest run test/green.test.ts test/green.zoo.test.ts test/green.levels.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/runners.json"
+          node -e '
+            const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            const skipped = r.numPendingTests + r.numTodoTests;
+            console.log("denominator: green-runners tests n=" + r.numTotalTests + ", skipped " + skipped);
+            if (!r.numTotalTests || skipped) { console.error("a suite this job installs a runner for was skipped"); process.exit(1); }
+          ' "$RUNNER_TEMP/runners.json"

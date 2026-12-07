@@ -1,6 +1,6 @@
 ---
 name: green
-description: Judge whether the tests that pass on a code change bear load before reporting the work as done. Runs efaimo green, which runs the change's test check and then tries to make it fail on purpose. Use when about to say tests pass or the work is done after changing code that has tests, when someone asks whether the tests prove the change, or when the user types /green.
+description: Judge whether the tests that pass on a code change bear load before reporting the work as done. Runs efaimo green, which runs the change's test check and then tries to make it fail on purpose. Use when about to say tests pass or the work is done after changing code that has tests, when someone asks whether the tests prove the change, or when the user types /efaimo-green:green.
 ---
 
 # green
