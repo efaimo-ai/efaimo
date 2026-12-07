@@ -491,7 +491,7 @@ function collect(out) {
     const w = r.word ?? "";
     if (r.tool === "green") return (w.match(/\(([^)]*)\)$/) ?? [, w])[1].replace("no rule", "") || "no rule id";
     if (r.status === NOT_HERE) return `could not run here: ${r.reason}`;
-    if (r.status === "error") return (w.match(/restorePending is not a function|timed out/) ?? [w.slice(0, 40)])[0];
+    if (r.status === "error") return (w.match(/restorePending is not a function|timed out/) ?? [w.split("\n")[0].slice(0, 80)])[0];
     if (r.tool === "fail-first") return (w.match(/PROVES|VACUOUS|BROKEN|EMPTY|TESTS_ONLY|NO_RUNNER/) ?? [/without any test change/.test(w) ? "no test change" : w])[0];
     if (r.tool === "receipts") return /No source changes/.test(w) ? "no source changes" : (w.match(/\d+\/\d+ changes? proven/) ?? [w])[0];
     if (r.tool === "testguard") return w.replace(/, score \d+$/, "").replace(/ killed$/, " mutants killed").replace(/mutants (\d+\/\d+) mutants killed/, "$1 mutants killed");

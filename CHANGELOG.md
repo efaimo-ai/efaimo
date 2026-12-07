@@ -4,6 +4,14 @@ All notable changes to efaimo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `efaimo green --help` says what `--mutation-report` does in 0.7.0: the
+  report's mutants are used in place of green's own, not added to them. The
+  0.7.0 entry below is corrected the same way.
+
 ## [0.7.0] - 2026-12-07
 
 ### Added
@@ -29,10 +37,12 @@ All notable changes to efaimo are documented here. Format follows
   id, so a judge's replay id can be compared across machines.
 - **Borrowed mutation engines.** When the judged repository has StrykerJS
   installed, green runs it in its sandbox on the changed lines; otherwise it
-  uses its own mutator. `--mutation-report <file>` also reads mutants from a
+  uses its own mutator. `--mutation-report <file>` takes the mutants from a
   mutation-testing-report-schema JSON made elsewhere (StrykerJS, Stryker.NET,
-  Stryker4s). A mutant decides only after green ran it alone with the check,
-  so a report that claims a kill cannot make a green solid. H3 rests on
+  Stryker4s) in place of both. A mutant decides only after green ran it alone
+  with the check, so a report that claims a kill cannot make a green solid.
+  Hollow by mutants (H4) needs three survivors, so a report with fewer on the
+  changed lines can end in unproven where green's own mutator would not. H3 rests on
   green's own proof: a mark at the start of each changed line of a plain
   JavaScript or TypeScript module where a statement can start (JSX and TSX
   files are left out) that no process of the check writes, a control mark that shows the marks could be written,

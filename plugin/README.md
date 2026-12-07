@@ -1,6 +1,6 @@
 # efaimo green
 
-An agent reports a change as done because the tests pass. This plugin checks whether those tests could have failed for that change. It runs `efaimo green`, which runs the change's test check, plants a failing canary where the changed tests live, runs the changed tests against the old code and mutates the changed lines, cheapest probe first, until one of them decides. The verdict is solid, hollow (with the rule, the files or lines, and what to do), unproven, nothing to check, red or unjudged. The rules are [Green Levels v0](https://github.com/efaimo-ai/efaimo/tree/main/spec/green-levels).
+An agent reports a change as done because the tests pass. This plugin checks whether those tests could have failed for that change. It runs `efaimo green`, which runs the change's test check, plants a failing canary where the changed tests live, runs the changed tests against the old code and mutates the changed lines, cheapest probe first, until one of them decides. The verdict is solid, hollow (with the reason, and the files or lines when the reason names them), unproven, nothing to check, red or unjudged. The rules are [Green Levels v0](https://github.com/efaimo-ai/efaimo/tree/main/spec/green-levels).
 
 ```text
 /plugin marketplace add efaimo-ai/efaimo

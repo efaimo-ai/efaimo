@@ -1,5 +1,4 @@
 {
-  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "efaimo",
   "description": "Claude Code plugins from efaimo ai.",
   "owner": { "name": "efaimo ai", "email": "hello@efaimo.ai", "url": "https://efaimo.com" },
