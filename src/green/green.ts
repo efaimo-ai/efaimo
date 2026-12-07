@@ -7,11 +7,13 @@ import { VERSION } from "../version.js";
 import { resolveCheck, type Check, type RunnerStep } from "./check.js";
 import { explainMissing, type Cause } from "./cause.js";
 import { deafCause, deafHints, type Hints } from "./hints.js";
-import { diffLines, mutantsFor, onlyInert } from "./mutate.js";
+import { diffLines, liveLines, mutantsFor, onlyInert } from "./mutate.js";
+import { findStryker, loadReport, onChangedLines, parseReport, runStryker, strykerRanges, type Proposed, type Reported } from "./engine.js";
 import { GreenError, runProc, type Proc } from "./proc.js";
 import { ADAPTERS, type Adapter, type FileResult, type RunReport } from "./runners.js";
 import { makeSandbox, type Sandbox } from "./sandbox.js";
-import { decide, exitCode, RULES, type CanaryEvidence, type Evidence, type RevClass, type Verdict } from "./verdict.js";
+import { plant, readMarks, throwAt, trip, trippable, tripwireSpots } from "./tripwire.js";
+import { decide, exitCode, mutantEvidence, RULES, type CanaryEvidence, type Evidence, type RevClass, type Verdict } from "./verdict.js";
 
 export interface GreenOptions {
   cwd: string;
@@ -24,6 +26,8 @@ export interface GreenOptions {
   mutants: number;
   /** false: judge again even when the same tree, check and engine were judged before */
   cache?: boolean;
+  /** a mutation-testing-report-schema JSON made elsewhere; its results are inferred and count only once green runs them */
+  mutationReport?: string;
   ui?: GreenUi;
 }
 
@@ -65,7 +69,18 @@ export interface GreenReport {
   /** places in CI and the check's scripts that can hide a failing test: hints, never a verdict (hints.ts) */
   hints: Hints | null;
   reverse: { files: number; cls: RevClass; stable: boolean; first: string | null; ms: number } | null;
-  mutate: { eligible: number; ran: Array<{ at: string; op: string; result: string; by?: string }>; skipped: Record<string, number>; sane: boolean; ms: number } | null;
+  mutate: {
+    /** what placed the mutants: green's own mutator, StrykerJS run here, or a report made elsewhere (inferred: green did not run them) */
+    engine: { name: string; version: string | null; inferred: boolean };
+    eligible: number;
+    /** each mutant on a changed line. `reported`: the engine's result. `result`: green's own run of it alone with the check, the only one that counts. */
+    ran: MutantRow[];
+    skipped: Record<string, number>;
+    sane: boolean;
+    ms: number;
+  } | null;
+  /** green's tripwires on changed lines (`file:line`), the ones that went off in one full run of the check, the lines where none could go, and whether that run passed */
+  reach: { tripped: string[]; marked: string[]; refused: number; pass: boolean; control: boolean; confirmed: boolean; ms: number } | null;
   verdict: Verdict & { reason: string };
   gaps: string[];
   replay: string;
@@ -75,6 +90,18 @@ export interface GreenReport {
   cache: { key: string; hit: boolean; at: string | null; ms: number | null } | null;
   ms: number;
 }
+
+export interface MutantRow {
+  at: string;
+  op: string;
+  reported?: Reported;
+  /** the engine names a test that ran it */
+  covered?: true;
+  result?: string;
+  by?: string;
+}
+
+const BUILT_IN = { name: "built-in", version: null, inferred: false };
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const secs = (ms: number) => (ms / 1000).toFixed(1) + "s";
@@ -146,13 +173,13 @@ class Judge {
   }
 
   /** The check's steps in order, every runner step owned and reporting; `files` narrows the runners to those test files. */
-  async exec(files?: string[]): Promise<Exec> {
+  async exec(files?: string[], limitMs = Infinity): Promise<Exec> {
     const t = performance.now();
     let rep: RunReport | null = null;
     let code: number | null = 0;
     let out = "";
     for (const s of this.check.steps) {
-      const timeoutMs = Math.max(1000, this.left());
+      const timeoutMs = Math.max(1000, Math.min(limitMs - (performance.now() - t), this.left()));
       const cwd = path.join(this.sb.root, s.dir);
       if (s.kind === "shell") {
         const p = await runProc(s.text, [], { cwd, env: this.sb.envAt(s.dir), shell: true, timeoutMs });
@@ -296,6 +323,26 @@ function replayId(change: Change, check: Check | null, version: string | null): 
   return createHash("sha256").update(JSON.stringify(input)).digest("hex");
 }
 
+/** "src/a.ts:2-4" per file, from "file:line" spots. */
+export function spans(spots: string[]): string[] {
+  const by = new Map<string, number[]>();
+  for (const s of spots) {
+    const i = s.lastIndexOf(":");
+    by.set(s.slice(0, i), [...(by.get(s.slice(0, i)) ?? []), Number(s.slice(i + 1))]);
+  }
+  return [...by].map(([f, ls]) => {
+    const u = [...new Set(ls)].sort((a, b) => a - b);
+    const runs: string[] = [];
+    for (let i = 0; i < u.length; ) {
+      let k = i;
+      while (k + 1 < u.length && u[k + 1] === u[k]! + 1) k++;
+      runs.push(k > i ? `${u[i]}-${u[k]}` : `${u[i]}`);
+      i = k + 1;
+    }
+    return `${f}:${runs.join(",")}`;
+  });
+}
+
 function reasonFor(v: Verdict, r: GreenReport): string {
   const label = r.check?.label ?? "the check";
   const inv = r.inventory;
@@ -307,13 +354,18 @@ function reasonFor(v: Verdict, r: GreenReport): string {
         : `${label} passed, but ${inv!.missing.length} of its ${inv!.changed.length} changed test files never ran`;
     case "H2":
       return r.canary!.spots.some((s) => s.result === "passed") ? `${label} reported a planted failing test as passing` : `a planted failing test did not turn ${label} red`;
+    case "H3": {
+      const w = r.reach!;
+      return `no test reaches the changed lines ${spans(w.tripped).slice(0, 3).join(", ")}: none of the ${w.tripped.length} tripwires green put on them went off in a full run of ${label}, and ${label} still passed with each of those lines throwing`;
+    }
     case "H4":
       return `the change's tests also pass on the base, and all ${r.mutate!.ran.filter((m) => m.result === "survived").length} mutants on its changed lines survived`;
     case "G3":
       if (v.rule?.startsWith("g3-rev")) return `the change's tests fail on the base, on an assertion, twice, and pass on the change`;
       {
         const k = r.mutate!.ran.find((m) => m.result === "killed")!;
-        return `${label} caught a mutant on a changed line (${k.at}, ${k.op})`;
+        const e = r.mutate!.engine;
+        return `${label} caught a mutant on a changed line (${k.at}, ${k.op}${e.name === "built-in" ? "" : e.inferred ? `, from the ${e.name} report` : `, placed by ${e.name}`})`;
       }
     default:
       break;
@@ -325,8 +377,10 @@ function reasonFor(v: Verdict, r: GreenReport): string {
     ? "no planted failure was collected, so it is unknown whether it can fail"
     : r.reverse?.cls === "load"
       ? "the change's tests do not load on the base, and no mutant on its changed lines was caught"
-      : r.mutate && r.mutate.ran.length
+      : r.mutate && r.mutate.ran.some((m) => m.result !== undefined)
         ? `${plural(r.mutate.ran.filter((m) => m.result === "survived").length, "mutant")} on changed lines survived, none was caught`
+        : r.mutate && r.mutate.ran.length
+          ? `none of the ${plural(r.mutate.ran.length, "mutant")} ${r.mutate.engine.inferred ? `the ${r.mutate.engine.name} report proposed` : `${r.mutate.engine.name} placed`} ran alone here, and only those count`
         : "nothing has made it fail on purpose yet";
   return `${label} ran ${plural(r.run?.passed ?? 0, "test")} and can fail, but ${why}`;
 }
@@ -334,6 +388,7 @@ function reasonFor(v: Verdict, r: GreenReport): string {
 export async function runGreen(o: GreenOptions): Promise<GreenReport> {
   const t0 = performance.now();
   const ui = o.ui;
+  const given = o.mutationReport ? loadReport(o.mutationReport) : null;
   const change = resolveChange(o.cwd, { base: o.base, head: o.head });
   const live = change.files.filter((f) => f.status !== "D");
   const of = (k: ChangedFile["kind"]) => live.filter((f) => f.kind === k).map((f) => f.path);
@@ -362,6 +417,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     hints: null,
     reverse: null,
     mutate: null,
+    reach: null,
     verdict: { status: "unjudged", code: null, rule: null, level: 0, reason: "" },
     gaps: [],
     replay: "",
@@ -433,7 +489,9 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
       report.gaps.push(`hints: could not read the check's scripts and workflows: ${e instanceof Error ? e.message : String(e)}`);
     }
     report.replay = replayId(change, check, version);
-    report.cache = { key: cacheKey(report.replay, { engine: VERSION, budgetMs: o.budgetMs, mutants: o.mutants, network: o.network }), hit: false, at: null, ms: null };
+    const stryker = findStryker(sb.root, check.runnerDir);
+    const mutation = [stryker?.version ?? null, given && createHash("sha256").update(given.raw).digest("hex")];
+    report.cache = { key: cacheKey(report.replay, { engine: VERSION, budgetMs: o.budgetMs, mutants: o.mutants, network: o.network, mutation }), hit: false, at: null, ms: null };
     const hit = o.cache === false ? null : readCache(change.root, report.cache.key);
     if (hit) {
       const r: GreenReport = { ...hit.report, witness: report.witness, cache: { key: report.cache.key, hit: true, at: hit.at, ms: hit.report.ms }, ms: Math.round(performance.now() - t0) };
@@ -502,16 +560,15 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     const folders = [...new Set(tests.map((t) => path.posix.dirname(t)))];
     const spots: Array<{ folder: string; sibling: string; control: boolean }> = folders.map((f) => ({ folder: f, sibling: tests.find((t) => path.posix.dirname(t) === f)!, control: false }));
     const anyReached = folders.some((f) => reachedFiles.some((r) => path.posix.dirname(r) === f));
-    if (!anyReached && reachedFiles.length) {
-      const near = [...tests, ...sources][0] ?? "";
-      const score = (p: string) => {
-        let k = 0;
-        while (k < p.length && p[k] === near[k]) k++;
-        return k;
-      };
-      const pick = [...reachedFiles].sort((a, b) => score(b) - score(a) || (a < b ? -1 : 1))[0]!;
-      spots.push({ folder: path.posix.dirname(pick), sibling: pick, control: true });
-    }
+    // the reached test file nearest the change: the control canary's sibling, and later the tripwire control's
+    const near = [...tests, ...sources][0] ?? "";
+    const score = (p: string) => {
+      let k = 0;
+      while (k < p.length && p[k] === near[k]) k++;
+      return k;
+    };
+    const nearest = [...reachedFiles].sort((a, b) => score(b) - score(a) || (a < b ? -1 : 1))[0];
+    if (!anyReached && nearest) spots.push({ folder: path.posix.dirname(nearest), sibling: nearest, control: true });
     const planted = spots.map((s) => ({ ...s, ...adapter.canary(s.sibling, nonce, sb.root) }));
     ui?.step("canary", `${planted.length} planted${planted.length > 1 ? ", 1 per folder" : ""}`);
     const restore = j.swap(new Map(planted.map((p) => [p.file, Buffer.from(p.body)])));
@@ -564,7 +621,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
       }
     }
 
-    const evidence: Evidence = { bearable: true, run: runEv, changedTests: tests.length, missing, canary, reverse: null, mutants: null };
+    const evidence: Evidence = { bearable: true, run: runEv, changedTests: tests.length, missing, canary, reverse: null, mutants: null, reach: null };
     const pre = decide(evidence);
     if (pre.status === "hollow" || canary.failed === 0) return finish(evidence, j);
 
@@ -592,59 +649,219 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
       if (decide(evidence).status === "solid") return finish(evidence, j);
     }
 
-    // ---- mutation: one mutant per changed line that can hold behaviour, until the check catches one
+    // ---- mutation: mutants on changed lines, from a report made elsewhere, StrykerJS run here, or green's own mutator.
+    // An engine only proposes: a result counts once green has run that mutant alone with the check (V3 3-2).
     const srcFiles = change.files.filter((f) => f.kind === "source" && f.status !== "D");
     if (srcFiles.length && j.left() > 5000) {
-      const added = changedLines(change, o.head, srcFiles, (p) => j.read(p)?.toString("utf8") ?? null).added;
+      const read = (p: string) => j.read(p)?.toString("utf8") ?? null;
+      const added = changedLines(change, o.head, srcFiles, read).added;
       const pool = new Map<string, { text: string; lines: number[] }>();
       for (const [p, lines] of added) {
         const b = j.read(p);
         if (b) pool.set(p, { text: b.toString("utf8"), lines });
       }
-      // lines the changed tests can reach come first: modules they import, then their own package, then the rest
-      const imported = importedBy(sb.root, ranTests);
-      const testPkgs = new Set(ranTests.map((t) => pkgOf(sb.root, t)));
-      const rank = (f: string) => (imported.has(f) ? 0 : testPkgs.has(pkgOf(sb.root, f)) ? 1 : 2);
-      const { pick, eligible, skipped } = mutantsFor(pool, o.mutants, rank);
-      if (pick.length) {
-        const t = performance.now();
-        ui?.step("mutate", plural(eligible, "changed line"));
-        const ranRows: NonNullable<GreenReport["mutate"]>["ran"] = [];
+      const t = performance.now();
+      // an engine's mutants green can apply; when none of them is worth running alone, the next engine places them
+      const from = (ps: Proposed[]): Cand[] =>
+        ps.filter((p) => p.swap).map((p) => ({ row: { at: `${p.file}:${p.line}`, op: p.op, reported: p.reported, ...(p.covered ? { covered: true as const } : {}) }, swap: p.swap }));
+      const lineCount = (ps: Proposed[]) => new Set(ps.map((p) => `${p.file}:${p.line}`)).size;
+      let placed: Placed | null = null;
+      let stepped = false;
+      if (given) {
+        const got = onChangedLines(given.report, added, read);
+        if (got.stale.length) j.gaps.push(`the mutation report's copy of ${got.stale.slice(0, 3).join(", ")} is missing or differs from the judged tree, so its mutants there were left out`);
+        const cands = from(got.mutants);
+        const lost = got.mutants.length - cands.length;
+        if (lost) j.gaps.push(`the mutation report gives no replacement green can apply for ${lost} of its ${got.mutants.length} mutants on the changed lines, so those were left out`);
+        if (!got.mutants.length) j.gaps.push("the mutation report has no mutant on the changed lines");
+        else if (!toConfirm(cands).length) j.gaps.push("none of the mutation report's mutants on the changed lines can be run alone here, so the report was not used");
+        else {
+          const ok = got.mutants.filter((p) => p.swap);
+          ui?.step("mutate", plural(lineCount(ok), "changed line"));
+          stepped = true;
+          placed = { engine: { ...given.report.framework, inferred: true }, eligible: lineCount(ok), skipped: {}, cands };
+        }
+      }
+      const { live, skipped } = liveLines(pool);
+      // shortcut: StrykerJS takes the JavaScript and TypeScript lines, so Python lines in the same change go unmutated when it runs
+      const js = live.filter((l) => !l.python);
+      if (!placed && js.length) {
+        const dir = stryker?.config ? path.posix.dirname(stryker.config).replace(/^\.$/, "") : check.dir;
+        const ranges = stryker ? strykerRanges(js, dir) : [];
+        if (!stryker) j.gaps.push("StrykerJS is not installed here, so green's own mutator placed the mutants");
+        else if (ranges.length) {
+          ui?.step("mutate", plural(js.length, "changed line"));
+          stepped = true;
+          // leave time to run what it finds alone: a kill to confirm, or three survivors, and the clean tree
+          const reserve = Math.min(j.left() / 2, 5 * run.ms + 3000);
+          const r = await runStryker(stryker, { root: sb.root, dir, check: check.label, ranges, scratch: sb.scratch, env: sb.envAt(dir), timeoutMs: Math.max(1000, j.left() - reserve) });
+          let failed = "failed" in r ? r.failed : null;
+          let none = 0;
+          if ("json" in r) {
+            try {
+              const got = onChangedLines(parseReport(r.json, "its report"), added, read, dir).mutants;
+              const cands = from(got);
+              if (toConfirm(cands).length) placed = { engine: { name: "StrykerJS", version: stryker.version, inferred: false }, eligible: js.length, skipped, cands };
+              else none = got.length;
+            } catch (e) {
+              failed = e instanceof Error ? e.message : String(e);
+            }
+          }
+          if (failed === "timeout") j.gaps.push("StrykerJS did not finish inside the budget, so green's own mutator placed the mutants");
+          else if (failed) j.gaps.push(`StrykerJS failed (${failed}), so green's own mutator placed the mutants`);
+          else if (!placed) j.gaps.push(`StrykerJS placed ${none ? `${plural(none, "mutant")} on the changed lines, none of which can be run alone here` : "no mutant on the changed lines"}, so green's own mutator placed the mutants`);
+        }
+      }
+      if (!placed) {
+        // lines the changed tests can reach come first: modules they import, then their own package, then the rest
+        const imported = importedBy(sb.root, ranTests);
+        const testPkgs = new Set(ranTests.map((t) => pkgOf(sb.root, t)));
+        const rank = (f: string) => (imported.has(f) ? 0 : testPkgs.has(pkgOf(sb.root, f)) ? 1 : 2);
+        const { pick, eligible, skipped } = mutantsFor(pool, o.mutants, rank);
+        if (pick.length) {
+          if (!stepped) ui?.step("mutate", plural(eligible, "changed line"));
+          stepped = true;
+          placed = { engine: BUILT_IN, eligible, skipped, cands: pick.map((mu) => ({ row: { at: `${mu.file}:${mu.line}`, op: mu.op }, swap: mu })) };
+        }
+      }
+      if (placed) {
+        // the built-in picks are already capped and ordered; an engine's go kills first, then what would count toward hollow
+        const borrowed = placed.engine !== BUILT_IN;
+        const queue = borrowed ? toConfirm(placed.cands).slice(0, o.mutants) : placed.cands;
+        // an engine's timeout is often an endless loop: cap each of its runs so one cannot take the whole budget
+        const limit = borrowed ? Math.max(30_000, 5 * run.ms) : Infinity;
         const target = ranTests.length ? ranTests : undefined;
-        for (const mu of pick) {
+        let runs = 0;
+        for (const c of queue) {
           if (j.left() < 3000) {
-            j.gaps.push(`the budget ran out after ${ranRows.length} of ${pick.length} mutants`);
+            j.gaps.push(`the budget ran out after ${runs} of ${queue.length} mutants`);
             break;
           }
+          const mu = c.swap!;
           const orig = j.read(mu.file)!;
           const text = orig.toString("utf8");
           const mutated = text.slice(0, mu.a) + mu.text + text.slice(mu.b);
           const undo = j.swap(new Map([[mu.file, Buffer.from(mutated)]]));
           let r: Exec;
           try {
-            if (j.read(mu.file)!.equals(orig)) throw new GreenError(`a mutant did not land in ${mu.file}:${mu.line}`);
-            r = await j.exec(target);
+            if (j.read(mu.file)!.equals(orig)) throw new GreenError(`a mutant did not land in ${c.row.at}`);
+            r = await j.exec(target, limit);
           } finally {
             undo();
           }
-          ranRows.push({ at: `${mu.file}:${mu.line}`, op: mu.op, ...mutantResult(r) });
-          if (ranRows.at(-1)!.result === "killed") break;
+          Object.assign(c.row, mutantResult(r));
+          runs++;
+          if (c.row.result === "killed") break;
         }
         // the clean tree has to pass again, or a "kill" above was the check being flaky
-        const clean = ranRows.length ? await j.exec(target) : null;
+        const clean = runs ? await j.exec(target) : null;
         const sane = !!clean && classify(clean.rep, clean).cls === "pass";
         if (clean && !sane) j.gaps.push("the clean tree failed after the mutants ran, so the mutation result is not used");
-        report.mutate = { eligible, ran: ranRows, skipped, sane, ms: Math.round(performance.now() - t) };
-        const killed = ranRows.filter((m) => m.result === "killed").length;
-        const survived = ranRows.filter((m) => m.result === "survived").length;
-        evidence.mutants = { killed, survived, other: ranRows.length - killed - survived, sane };
-        ui?.result(`${killed ? `${killed} caught` : "none caught"} of ${ranRows.length} · ${secs(report.mutate.ms)}`, killed && sane ? undefined : "dim");
+        // an engine's rows stay whether or not green ran them; a built-in pick that never ran says nothing
+        const ran = placed.cands.filter((c) => borrowed || c.row.result !== undefined).map((c) => c.row);
+        report.mutate = { engine: placed.engine, eligible: placed.eligible, ran, skipped: placed.skipped, sane, ms: Math.round(performance.now() - t) };
+        evidence.mutants = mutantEvidence(ran, sane);
+        const { killed } = evidence.mutants;
+        const said = (["killed", "survived", "unreached", "other"] as const).map((k) => [k, ran.filter((m) => m.reported === k).length] as const).filter(([, n]) => n);
+        const engine = borrowed ? ` · ${placed.engine.name}${placed.engine.inferred ? " report" : ""} ${said.map(([k, n]) => `${n} ${k}`).join(", ") || "placed none"}` : "";
+        ui?.result(`${killed ? `${killed} caught` : "none caught"} of ${runs}${engine} · ${secs(report.mutate.ms)}`, killed && sane ? undefined : "dim");
+      } else if (stepped) ui?.result(`no mutant placed · ${secs(performance.now() - t)}`, "dim");
+
+      // ---- reach: green's own proof that no test reaches the changed lines (H3). A line counts as unreached only when its
+      // tripwire stays silent through a full run of the check that passes; no engine's coverage stands in for that.
+      const m = evidence.mutants;
+      if (!m?.killed && !m?.reached && m?.sane !== false && evidence.reverse?.cls !== "assert") {
+        // shortcut: Python lines take no tripwire yet, so a Python change never gets H3; give them one when a Python H3 case needs it
+        const wires = [...pool]
+          .filter(([f]) => trippable(f))
+          .map(([file, { text }]) => ({ file, text, ...tripwireSpots(text, live.filter((l) => l.file === file).map((l) => l.line)) }));
+        const tripped = wires.flatMap((w) => w.spots.map((s) => `${w.file}:${s.line}`));
+        if (tripped.length < 3) {
+          if (live.length >= 3) j.gaps.push(`only ${tripped.length} of the ${live.length} changed lines can take a tripwire, so green cannot show whether a test reaches them`);
+        } else if (j.left() < 3000) j.gaps.push("the budget ran out before the tripwire run, so whether a test reaches the changed lines is unknown");
+        else {
+          ui?.step("reach", `${plural(tripped.length, "tripwire")} on changed lines`);
+          const t2 = performance.now();
+          const marks = path.join(sb.scratch, "tripwires.txt");
+          fs.rmSync(marks, { force: true });
+          fs.rmSync(`${marks}.d`, { recursive: true, force: true });
+          // the control: a passing test of green's own beside the reached test file nearest the change, tripping the mark
+          // "control" in the same run; a silent tripwire counts only once the channel is seen working
+          const ctl = nearest && adapter.id !== "pytest" ? adapter.canary(nearest, nonce, sb.root, trip(marks, "control")) : null;
+          const undo = j.swap(new Map([...wires.filter((w) => w.spots.length).map((w) => [w.file, Buffer.from(plant(w.text, w.file, w.spots, (id) => trip(marks, id)))] as const), ...(ctl ? [[ctl.file, Buffer.from(ctl.body)] as const] : [])]));
+          let r: Exec;
+          try {
+            r = await j.exec();
+          } finally {
+            undo();
+          }
+          const hit = readMarks(marks);
+          const pass = !r.failedStep && !r.timedOut && classify(r.rep, r).cls === "pass";
+          const control = hit.has("control");
+          const marked = tripped.filter((x) => hit.has(x));
+          if (!pass) j.gaps.push("the check failed with green's tripwires in place, so whether a test reaches the changed lines is unknown");
+          else if (!control) j.gaps.push("green's control tripwire, in a passing test of its own, did not go off, so the tripwire channel was not seen working and no changed line counts as unreached");
+          ui?.result(`${!pass ? "the check failed with them in place" : marked.length ? `${marked.length} went off` : control ? "none went off in a full run" : "none went off, nor did the control"} · ${secs(performance.now() - t2)}`, pass && control && !marked.length ? undefined : "dim");
+          // a test that swaps methods on the real fs (the mock-fs way) swallows a mark while the control, in its own file,
+          // still lands; control flow it cannot swallow, so every silent line throws once, and only a check that still passes
+          // shows that no test runs them
+          let confirmed = false;
+          if (pass && control && !marked.length) {
+            if (j.left() < 3000) j.gaps.push("the budget ran out before the run that throws on the silent changed lines, so whether a test reaches them is unknown");
+            else {
+              ui?.step("throw", `${plural(tripped.length, "throw")} on the silent lines`);
+              const t3 = performance.now();
+              const undoThrow = j.swap(new Map(wires.filter((w) => w.spots.length).map((w) => [w.file, Buffer.from(plant(w.text, w.file, w.spots, throwAt))] as const)));
+              let r2: Exec;
+              try {
+                r2 = await j.exec();
+              } finally {
+                undoThrow();
+              }
+              confirmed = !r2.failedStep && !r2.timedOut && classify(r2.rep, r2).cls === "pass";
+              const said = [...(r2.rep?.files.values() ?? [])].flatMap((f) => [...f.failures.map((x) => x.name + x.msg), f.loadError ?? ""]).join("\n");
+              const at = tripped.find((id) => said.includes(`green tripwire [${id}]`));
+              if (!confirmed) j.gaps.push(r2.timedOut ? "the run with green's throws on the silent changed lines did not finish, so whether a test reaches them is unknown" : `the check failed with green's throw on ${at ?? "each silent changed line"}, so a test reaches the changed lines although none of their tripwire marks landed`);
+              ui?.result(`${confirmed ? `${check.label} still passed` : `${check.label} failed${at ? ` at ${at}` : ""}`} · ${secs(performance.now() - t3)}`, confirmed ? undefined : "dim");
+            }
+          }
+          report.reach = { tripped, marked, refused: live.length - tripped.length, pass, control, confirmed, ms: Math.round(performance.now() - t2) };
+          evidence.reach = { tripped: tripped.length, marked: marked.length, pass, control, confirmed };
+        }
       }
     }
     return finish(evidence, j);
   } finally {
     sb.dispose();
   }
+}
+
+interface Cand {
+  row: MutantRow;
+  swap: { file: string; a: number; b: number; text: string } | null;
+}
+
+interface Placed {
+  engine: NonNullable<GreenReport["mutate"]>["engine"];
+  eligible: number;
+  skipped: Record<string, number>;
+  cands: Cand[];
+}
+
+/** What green runs alone of an engine's mutants: kills first (one confirmed decides), then the unreached and the survivors; the first mutant of each line before a second on any. */
+export function toConfirm<C extends Pick<Cand, "row" | "swap">>(cands: C[]): C[] {
+  const order: Array<Reported | undefined> = ["killed", "unreached", "survived"];
+  const nth = new Map<string, number>();
+  return cands
+    .filter((c) => c.swap && order.includes(c.row.reported))
+    .map((c) => {
+      const k = `${c.row.reported} ${c.row.at}`;
+      const n = nth.get(k) ?? 0;
+      nth.set(k, n + 1);
+      return { c, rank: order.indexOf(c.row.reported), n };
+    })
+    .sort((x, y) => x.rank - y.rank || x.n - y.n)
+    .map((x) => x.c);
 }
 
 function mutantResult(r: Exec): { result: string; by?: string } {

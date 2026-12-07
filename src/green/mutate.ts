@@ -4,9 +4,27 @@
  * operator it finds; lines that cannot hold behaviour are skipped (the arid rule).
  */
 
-/** What each character is: 0 code, 1 inside a string or template literal, 2 inside a comment. */
+/**
+ * What each character is: 0 code, 1 inside a string or template literal, 2 inside a comment,
+ * 3 the `${` and `}` around a template's expression. A template's expressions are code, and a
+ * template inside one of them is followed to its own end, however deep.
+ */
 export function codeMask(src: string, python = false): Uint8Array {
   const m = new Uint8Array(src.length);
+  const depth: number[] = []; // one entry per open `${`: how many braces are open inside it
+  // template text from `from` (just past a backtick or an expression's `}`) to the closing backtick or the next `${`
+  const text = (from: number): number => {
+    let j = from;
+    while (j < src.length && src[j] !== "`" && !(src[j] === "$" && src[j + 1] === "{")) j += src[j] === "\\" ? 2 : 1;
+    if (j >= src.length || src[j] === "`") {
+      const end = Math.min(src.length, j + 1);
+      m.fill(1, from, end);
+      return end;
+    }
+    m.fill(1, from, j).fill(3, j, j + 2);
+    depth.push(0);
+    return j + 2;
+  };
   let i = 0;
   while (i < src.length) {
     const c = src[i];
@@ -29,11 +47,25 @@ export function codeMask(src: string, python = false): Uint8Array {
       i = end;
       continue;
     }
-    if (c === '"' || c === "'" || (!python && c === "`")) {
+    if (!python && c === "`") {
+      m[i] = 1;
+      i = text(i + 1);
+      continue;
+    }
+    if (depth.length && (c === "{" || c === "}")) {
+      if (c === "{") depth[depth.length - 1]!++;
+      else if (depth[depth.length - 1]!-- === 0) {
+        depth.pop();
+        m[i] = 3;
+        i = text(i + 1);
+        continue;
+      }
+    }
+    if (c === '"' || c === "'") {
       let j = i + 1;
       while (j < src.length && src[j] !== c) {
         if (src[j] === "\\") j++;
-        else if (c !== "`" && src[j] === "\n") break;
+        else if (src[j] === "\n") break;
         j++;
       }
       const end = Math.min(src.length, j + 1);
@@ -154,17 +186,19 @@ export interface Mutant {
   orig: string;
 }
 
-/**
- * One candidate per changed line that can hold behaviour, then `cap` of them:
- * the files ranked first (lowest `rank`) fill the cap before the next rank gets
- * a slot, and within a rank the picks are spread evenly over the diff.
- */
-export function mutantsFor(
-  files: Map<string, { text: string; lines: number[] }>,
-  cap: number,
-  rank: (file: string) => number = () => 0,
-): { pick: Mutant[]; eligible: number; skipped: Record<string, number> } {
-  const cands: Mutant[] = [];
+export interface LiveLine {
+  file: string;
+  line: number;
+  a: number;
+  b: number;
+  text: string;
+  mask: Uint8Array;
+  python: boolean;
+}
+
+/** The changed lines of JavaScript, TypeScript or Python that can hold behaviour, and why each other line was left out. */
+export function liveLines(files: Map<string, { text: string; lines: number[] }>): { live: LiveLine[]; skipped: Record<string, number> } {
+  const live: LiveLine[] = [];
   const skipped: Record<string, number> = {};
   for (const [file, { text, lines }] of files) {
     const python = file.endsWith(".py");
@@ -187,13 +221,31 @@ export function mutantsFor(
         skipped[why] = (skipped[why] ?? 0) + 1;
         continue;
       }
-      const mu = mutateLine(line, lm, python);
-      if (!mu) {
-        skipped.no_operator = (skipped.no_operator ?? 0) + 1;
-        continue;
-      }
-      cands.push({ file, line: ln, op: mu.op, a, b, text: mu.text, orig: line });
+      live.push({ file, line: ln, a, b, text: line, mask: lm, python });
     }
+  }
+  return { live, skipped };
+}
+
+/**
+ * One candidate per changed line that can hold behaviour, then `cap` of them:
+ * the files ranked first (lowest `rank`) fill the cap before the next rank gets
+ * a slot, and within a rank the picks are spread evenly over the diff.
+ */
+export function mutantsFor(
+  files: Map<string, { text: string; lines: number[] }>,
+  cap: number,
+  rank: (file: string) => number = () => 0,
+): { pick: Mutant[]; eligible: number; skipped: Record<string, number> } {
+  const cands: Mutant[] = [];
+  const { live, skipped } = liveLines(files);
+  for (const l of live) {
+    const mu = mutateLine(l.text, l.mask, l.python);
+    if (!mu) {
+      skipped.no_operator = (skipped.no_operator ?? 0) + 1;
+      continue;
+    }
+    cands.push({ file: l.file, line: l.line, op: mu.op, a: l.a, b: l.b, text: mu.text, orig: l.text });
   }
   const spread = (xs: Mutant[], n: number) => (xs.length <= n ? xs : Array.from({ length: n }, (_, k) => xs[Math.floor((k * xs.length) / n)]!));
   const groups = new Map<number, Mutant[]>();

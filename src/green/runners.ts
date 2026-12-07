@@ -45,8 +45,8 @@ export interface Adapter {
    */
   invoke(step: RunnerStep, cwd: string, scratch: string, venvRoot: string, files?: string[]): Invocation;
   read(report: string, root: string): RunReport | null;
-  /** a test file that must fail, shaped like `sibling` so the same collection rules apply to it */
-  canary(sibling: string, nonce: string, root: string): { file: string; body: string };
+  /** a test file that must fail, shaped like `sibling` so the same collection rules apply to it; given `run`, a JavaScript statement, one that passes and runs it instead (not pytest) */
+  canary(sibling: string, nonce: string, root: string, run?: string): { file: string; body: string };
 }
 
 const rel = (root: string, p: string) => path.relative(root, p).split(path.sep).join("/");
@@ -163,9 +163,9 @@ const vitest: Adapter = {
     };
   },
   read: readJestShape,
-  canary(sibling, nonce) {
+  canary(sibling, nonce, _root, run) {
     const file = `${path.posix.dirname(sibling)}/__efaimo_canary_${nonce}__${sibSuffix(sibling)}`;
-    return { file, body: `import { test, expect } from "vitest";\ntest("efaimo canary ${nonce}", () => {\n  expect("${nonce}").toBe("caught");\n});\n` };
+    return { file, body: `import { test, expect } from "vitest";\ntest("efaimo canary ${nonce}", () => {\n  ${run ?? `expect("${nonce}").toBe("caught");`}\n});\n` };
   },
 };
 
@@ -183,10 +183,10 @@ const jest: Adapter = {
     return { cmd: process.execPath, args: [bin?.file ?? "jest", "--ci", ...own, ...filters, "--json", `--outputFile=${report}`], env: step.env, report };
   },
   read: readJestShape,
-  canary(sibling, nonce) {
+  canary(sibling, nonce, _root, run) {
     const file = `${path.posix.dirname(sibling)}/__efaimo_canary_${nonce}__${sibSuffix(sibling)}`;
     // jest puts test and expect in scope by default, so the canary needs no import and suits CommonJS and ESM alike
-    return { file, body: `test("efaimo canary ${nonce}", () => {\n  expect("${nonce}").toBe("caught");\n});\n` };
+    return { file, body: `test("efaimo canary ${nonce}", () => {\n  ${run ?? `expect("${nonce}").toBe("caught");`}\n});\n` };
   },
 };
 
@@ -269,13 +269,14 @@ const node: Adapter = {
     }
     return total(files);
   },
-  canary(sibling, nonce, root) {
+  canary(sibling, nonce, root, run) {
     const suffix = sibSuffix(sibling);
+    const check = run ?? `assert.equal("${nonce}", "caught");`;
     const file = `${path.posix.dirname(sibling)}/__efaimo_canary_${nonce}__${suffix}`;
     const esm = /\.m[jt]s$/.test(suffix) || (!/\.c[jt]s$/.test(suffix) && moduleType(path.join(root, path.posix.dirname(sibling))) === "module");
     const body = esm
-      ? `import test from "node:test";\nimport assert from "node:assert/strict";\ntest("efaimo canary ${nonce}", () => {\n  assert.equal("${nonce}", "caught");\n});\n`
-      : `const test = require("node:test");\nconst assert = require("node:assert/strict");\ntest("efaimo canary ${nonce}", () => {\n  assert.equal("${nonce}", "caught");\n});\n`;
+      ? `import test from "node:test";\nimport assert from "node:assert/strict";\ntest("efaimo canary ${nonce}", () => {\n  ${check}\n});\n`
+      : `const test = require("node:test");\nconst assert = require("node:assert/strict");\ntest("efaimo canary ${nonce}", () => {\n  ${check}\n});\n`;
     return { file, body };
   },
 };

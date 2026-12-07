@@ -42,12 +42,20 @@ export function storeHome(): string {
   return path.join(base, "efaimo", "green");
 }
 
-/** The replay id names what decides a verdict; the key adds what bounds how far the probes get. */
-/** Bump when a stored report would read differently today (2: the grade words became solid, hollow, unproven on 2026-12-07; 3: hints, and the cause says how it was found). */
-const REPORT_SHAPE = 3;
+/**
+ * Bump when a stored report would read differently today. 2: the grade words became solid, hollow, unproven
+ * (2026-12-07). 3: two branches each took 3 the same day, one for hints and a cause that says how it was found,
+ * one for mutants that name their engine, where only those green ran alone count. 4: both together, and H3
+ * resting on green's tripwires (`reach`).
+ */
+const REPORT_SHAPE = 4;
 
-export function cacheKey(replay: string, o: { engine: string; budgetMs: number; mutants: number; network: boolean }): string {
-  const input = [REPORT_SHAPE, replay, o.engine, o.budgetMs, o.mutants, o.network, process.platform, process.versions.node];
+/**
+ * The replay id names what decides a verdict; the key adds what bounds how far the probes get, and `mutation`
+ * what else can place the mutants: the StrykerJS version installed and the hash of a given report.
+ */
+export function cacheKey(replay: string, o: { engine: string; budgetMs: number; mutants: number; network: boolean; mutation?: unknown }): string {
+  const input = [REPORT_SHAPE, replay, o.engine, o.budgetMs, o.mutants, o.network, o.mutation ?? null, process.platform, process.versions.node];
   return createHash("sha256").update(JSON.stringify(input)).digest("hex");
 }
 

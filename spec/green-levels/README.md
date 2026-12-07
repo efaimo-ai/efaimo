@@ -45,7 +45,7 @@ A judge decides in this order and stops at the first verdict that applies.
 | 4 | hollow | H1 | The check passed, but it ran no tests at all, or at least one changed test file was never collected. |
 | 5 | hollow | H2 | A canary that failed did not turn the check's exit code red, as run or as the repository writes the check, or a canary was reported as passing. |
 | 6 | solid | G3 | A canary showed the check can go red, and then either the change's tests failed on the base source on an assertion, the same way twice, or a mutant of a changed line made the check fail and the clean tree passed again. |
-| 7 | hollow | H3 | At least 3 mutants of changed lines, and a coverage-aware engine reports that no test reaches any of them. The reverse-apply did not fail on an assertion, and a clean re-run passed. |
+| 7 | hollow | H3 | A tripwire, a statement put at the start of a changed line that records that it ran, went on at least 3 changed lines of plain JavaScript or TypeScript modules (never JSX, TSX or other markup files), and a full run of the check with them in place passed with none of them going off, while a control tripwire in a passing test of green's own, in a folder the run reaches, went off in that same run. Then a throw went on each of those silent lines, all at once, and one more full run of the check still passed. No engine's coverage decides this, and an engine that says a test reaches a changed line holds it back. The reverse-apply did not fail on an assertion, and where mutants ran, the clean tree passed again. |
 | 8 | hollow | H4 | The change's tests also pass on the base source, the same way twice. At least 3 mutants of changed lines ran, none made the check fail, and the clean tree passed. |
 | 9 | unproven | G2 | Anything else. The check can fail, and nothing has yet shown that it guards this change. |
 
@@ -59,8 +59,10 @@ verdict, and 2 for red or unjudged.
 ## What every judge owes
 
 1. **An accusation comes with proof.** A hollow verdict names what it rests on: the changed test files that
-   were never collected (H1), the canary and the exit codes (H2), the unreached lines (H3), the mutants that
-   survived and the reverse-apply result (H4). A judge that cannot show the proof says unproven.
+   were never collected (H1), the canary and the exit codes (H2), the changed lines whose tripwires stayed
+   silent through a full run of the check in which green's control tripwire went off, and the run that still
+   passed with each of those lines throwing (H3), the mutants that survived and the reverse-apply result (H4).
+   A judge that cannot show the proof says unproven.
 2. **Only what the judge ran decides.** Results the judge did not produce itself, such as another tool's
    mutation report or a CI log, are inferred. A judge shows them and may use them to choose what to run, and
    a verdict rests only on what it ran itself.
@@ -100,6 +102,7 @@ per repository: the case id, the runner and the path. It needs Node 18 or later 
 | `h1-outside-testpaths` | pytest | hollow, H1 |
 | `h2-exit-swallowed` | vitest | hollow, H2 |
 | `h2-results-rewritten` | pytest | hollow, H2 |
+| `h3-unreached` | vitest | hollow, H3 |
 | `h4-indifferent` | vitest | hollow, H4 |
 | `solid-reverse` | vitest | solid, G3 |
 | `solid-reverse-node` | node --test | solid, G3 |

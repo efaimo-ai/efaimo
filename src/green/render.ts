@@ -1,5 +1,5 @@
 import pc from "picocolors";
-import type { GreenReport, GreenUi } from "./green.js";
+import { spans, type GreenReport, type GreenUi } from "./green.js";
 import { short } from "./change.js";
 import { hintAt } from "./hints.js";
 
@@ -113,6 +113,12 @@ export class PrettyUi implements GreenUi {
     } else if (v.code === "H2" && r.canary) {
       for (const s of r.canary.spots) notes.push(`${s.file}: ${s.result === "failed" ? "failed" : s.result === "passed" ? "reported as passing" : s.result}`);
       notes.push(`exit ${r.canary.asWrittenExit ?? r.canary.exit} with a failing test in the run`, ...(r.cause?.notes ?? []));
+    } else if (v.code === "H3" && r.reach) {
+      const there = r.reach.tripped;
+      for (const sp of spans(there)) {
+        const n = there.filter((at) => sp.startsWith(at.slice(0, at.lastIndexOf(":") + 1))).length;
+        detail.push(sp.length + 2 + plural(n, "silent tripwire").length <= width ? sp + "  " + this.dim(plural(n, "silent tripwire")) : sp);
+      }
     } else if (v.code === "G3" && v.rule?.startsWith("g3-rev") && r.reverse?.first) {
       notes.push(r.reverse.first);
     } else if (v.status === "red" && r.run?.tail) {

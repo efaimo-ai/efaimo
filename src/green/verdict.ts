@@ -4,14 +4,22 @@
  *
  * solid     the check went red because of the change, on purpose (G3)
  * hollow    green that cannot fail for this change: the changed tests never ran
- *           (H1), the check cannot go red (H2), or nothing notices the change (H4)
+ *           (H1), the check cannot go red (H2), no test reaches the changed lines
+ *           (H3, shown by green's own tripwires), or nothing notices the change (H4)
  * unproven  the check can fail, but nothing yet showed it guards this change (G2)
+ *
+ * A mutant counts only once green has run it alone with the check, and a line
+ * counts as unreached only once green's tripwire on it stayed silent while green's
+ * control tripwire, in the same run, went off, and the check then still passed with
+ * the line throwing. What an
+ * engine (StrykerJS, a report made elsewhere) said is shown, and can only hold
+ * back an accusation, never make one.
  */
 
 export const RULES = "green-levels@0";
 
 export type Status = "solid" | "hollow" | "unproven" | "nothing to check" | "red" | "unjudged";
-export type Code = "G2" | "G3" | "H1" | "H2" | "H4" | null;
+export type Code = "G2" | "G3" | "H1" | "H2" | "H3" | "H4" | null;
 
 export interface CanaryEvidence {
   planted: number;
@@ -39,7 +47,26 @@ export interface Evidence {
   canary: CanaryEvidence | null;
   /** reverse-apply: the change's tests on the base's code, and whether a second run agreed */
   reverse: { cls: RevClass; stable: boolean } | null;
-  mutants: { killed: number; survived: number; other: number; sane: boolean } | null;
+  /**
+   * Mutants green ran alone with the check; `sane`: the clean tree passed after them. `reached`: mutants an engine
+   * said a test reaches (it killed them, or names a test that ran them), whether or not green ran them.
+   */
+  mutants: { killed: number; survived: number; other: number; sane: boolean; reached?: number } | null;
+  /** green's tripwires on changed lines and one full run of the check with them in place: how many went off, whether the run passed, whether the control went off, and whether the check still passed with every silent line throwing */
+  reach?: { tripped: number; marked: number; pass: boolean; control?: boolean; confirmed?: boolean } | null;
+}
+
+/** The mutant evidence from report rows. Only `result` (green's own run) counts toward a verdict; an engine's word (`reported`, `covered`) only holds back H3. */
+export function mutantEvidence(rows: Array<{ result?: string; reported?: string; covered?: boolean }>, sane: boolean): NonNullable<Evidence["mutants"]> {
+  const run = rows.filter((m) => m.result !== undefined);
+  const n = (r: string) => run.filter((m) => m.result === r).length;
+  return {
+    killed: n("killed"),
+    survived: n("survived"),
+    other: run.length - n("killed") - n("survived"),
+    sane,
+    reached: rows.filter((m) => m.reported === "killed" || m.covered).length,
+  };
 }
 
 export interface Verdict {
@@ -65,6 +92,14 @@ export function decide(e: Evidence): Verdict {
   const canFail = !!c && c.failed > 0;
   if (canFail && e.reverse?.cls === "assert" && e.reverse.stable) return { status: "solid", code: "G3", rule: "g3-rev-assert@1", level: 3 };
   if (canFail && e.mutants?.sane && e.mutants.killed > 0) return { status: "solid", code: "G3", rule: "g3-mutant-killed@1", level: 3 };
+  // no test reaches the change: tripwires on 3 or more changed lines stayed silent through a full run that passed while
+  // the control tripwire went off, the check still passed with each of those lines throwing, no engine says a test
+  // reaches one, and the mutants that ran (if any) left the clean tree passing
+  const w = e.reach;
+  const m = e.mutants;
+  if (w?.pass && w.control && w.confirmed && w.tripped >= 3 && w.marked === 0 && !m?.killed && !m?.reached && m?.sane !== false && e.reverse?.cls !== "assert") {
+    return { status: "hollow", code: "H3", rule: "h3-unreached@1", level: 2 };
+  }
   if (e.reverse?.cls === "pass" && e.reverse.stable && e.mutants?.sane && e.mutants.killed === 0 && e.mutants.survived >= 3) {
     return { status: "hollow", code: "H4", rule: "h4-indifferent@1", level: 2 };
   }
