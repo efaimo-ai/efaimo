@@ -1,14 +1,30 @@
 {
   "name": "efaimo-green",
+  "displayName": "efaimo green",
   "version": "0.7.0",
-  "description": "Does the green bear load? A /green skill and an MCP tool that run efaimo green on the change before an agent reports it done because tests pass, and two hooks that record the test runs the agent makes so a verdict can be matched to them.",
+  "description": "Does the green bear load? A green skill and an MCP tool that run efaimo green on a change before an agent reports it done because tests pass, and hooks that record the test runs the agent makes so a verdict can be matched to them.",
   "author": {
     "name": "efaimo ai",
     "email": "hello@efaimo.ai",
     "url": "https://efaimo.com"
   },
-  "homepage": "https://github.com/efaimo-ai/efaimo",
+  "homepage": "https://github.com/efaimo-ai/efaimo/tree/main/plugin#readme",
   "repository": "https://github.com/efaimo-ai/efaimo",
   "license": "Apache-2.0",
-  "keywords": ["testing", "verification", "mutation-testing", "ci", "agents"]
+  "keywords": [
+    "testing",
+    "verification",
+    "mutation-testing",
+    "ci",
+    "agents"
+  ],
+  "icon": "./icon.svg",
+  "documentationUrl": "https://github.com/efaimo-ai/efaimo/tree/main/spec/green-levels",
+  "supportUrl": "https://github.com/efaimo-ai/efaimo/issues",
+  "privacyPolicyUrl": "https://efaimo.com/privacy",
+  "network": {
+    "hosts": [
+      "registry.npmjs.org"
+    ]
+  }
 }

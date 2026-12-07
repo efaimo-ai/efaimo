@@ -6,7 +6,7 @@
   "plugins": [
     {
       "name": "efaimo-green",
-      "description": "Does the green bear load? /green runs efaimo green on the change before an agent reports it done because tests pass, with an MCP tool and hooks that record the agent's own test runs.",
+      "description": "Does the green bear load? /efaimo-green:green runs efaimo green on a change before an agent reports it done because tests pass, with an MCP tool and hooks that record the agent's own test runs.",
       "source": "./plugin",
       "category": "development"
     }
