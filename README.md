@@ -246,23 +246,23 @@ efaimo green · Green Levels v0
 change  08ff174..786ac61 · 1 test file, 1 source file, 1 config file changed
 check   npm test · vitest run · vitest 4.1.12
 
-  run        npm test                 exit 0 · 1 passed in 1 file · 1.1s
+  run        npm test                 exit 0 · 1 passed in 1 file · 1.3s
   inventory  1 changed test file      0 of 1 ran
-  canary     2 planted, 1 per folder  1 caught · 1 never collected · 0.9s
+  canary     2 planted, 1 per folder  1 caught · 1 never collected · 1.3s
   cause      vitest.config.ts         1 project, none in apps/
 
 hollow  npm test passed, but none of its 1 changed test file ran
         apps/b/greet.test.ts  1 test
-        apps/b is not a project in vitest.config.ts
+        apps/b is not a project in vitest.config.ts:1 (projects: a)
         apps/b/vitest.config.ts is never loaded by npm test
 
-0 of 1 greens bear load · hollow · replay 27973b · 3.4s
+0 of 1 greens bear load · hollow · replay 27973b · 5.5s
 ```
 
 That run is the `h1-outside-projects` case of the zoo that ships with the rules.
 A verdict is **solid** (the check failed because of the change, on purpose),
-**hollow** (the changed tests never ran, the check cannot go red, or nothing
-notices the change), or **unproven**. The rules, the evidence each verdict has
+**hollow** (the changed tests never ran, the check cannot go red, no test
+reaches the changed lines, or nothing notices the change), or **unproven**. The rules, the evidence each verdict has
 to carry and the zoo are in [spec/green-levels](./spec/green-levels/README.md).
 It runs vitest, jest, pytest and `node --test`, exits 1 on a hollow green, and
 writes the verdict as an in-toto predicate with `--predicate`.

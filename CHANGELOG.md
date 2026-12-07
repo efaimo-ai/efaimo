@@ -15,14 +15,30 @@ All notable changes to efaimo are documented here. Format follows
   where the run already reaches, runs the change's tests against the base's
   source, and mutates changed lines until a probe decides. Verdicts are
   solid, hollow (H1 the changed tests never ran, H2 the check cannot go red,
-  H4 nothing notices the change) and unproven, each naming the rule that
-  decided it. Exit 1 on a hollow green. vitest, jest, pytest and
+  H3 no process of the check reaches the changed lines, H4 nothing notices the
+  change) and unproven, each naming the rule that decided it. Exit 1 on a hollow green. vitest, jest, pytest and
   `node --test`. The judged checkout is never written to: every probe runs in
   a separate git worktree.
 - **Green Levels v0 and its zoo** in `spec/green-levels`: the rules any judge
-  can implement, the proof a hollow verdict has to carry, and fourteen small
+  can implement, the proof a hollow verdict has to carry, and fifteen small
   repositories with the verdict each must get. The builder fixes every commit
   id, so a judge's replay id can be compared across machines.
+- **Borrowed mutation engines.** When the judged repository has StrykerJS
+  installed, green runs it in its sandbox on the changed lines; otherwise it
+  uses its own mutator. `--mutation-report <file>` also reads mutants from a
+  mutation-testing-report-schema JSON made elsewhere (StrykerJS, Stryker.NET,
+  Stryker4s). A mutant decides only after green ran it alone with the check,
+  so a report that claims a kill cannot make a green solid. H3 rests on
+  green's own proof: a mark at the start of each changed line that no process
+  of the check writes, a control mark that shows the marks could be written,
+  and a run in which every silent line throws and the check still passes.
+- **Hints for a deafened check.** green reads the workflows, the package
+  scripts the check goes through and the runner config, and points at the
+  line that can hide a failure: `|| true` and its kin, `continue-on-error`,
+  `set +e`, a pipe without `pipefail`, `--passWithNoTests`, pytest's exit code 5
+  let through, a retry setting. When a changed test never ran, it asks vitest
+  or jest which files the check would collect, and falls back to reading the
+  config text.
 - **`--predicate <file>`** writes the verdict as an in-toto predicate
   (`https://efaimo.com/green/v0`) for `actions/attest` or `cosign attest`.
   Inside GitHub Actions it also writes check annotations that put the evidence

@@ -117,7 +117,7 @@ async function vitestFromRunner(root: string, check: Check, missing: string[], a
   const notes = grouped(reasons);
   const at = listedIn ? where(root, listedIn, "projects") : "vitest's defaults";
   const names = res.projects.map((x) => x.name || "root").sort();
-  for (const d of [...new Set(folders)].reverse()) notes.unshift(`${d} is not a project in ${at} (${names.length <= 4 ? names.join(", ") : plural(names.length, "project")})`);
+  for (const d of [...new Set(folders)].reverse()) notes.unshift(`${d} is not a project in ${at} (${names.length <= 4 ? `projects: ${names.join(", ")}` : plural(names.length, "project")})`);
   const tops = [...new Set(missing.map((f) => f.slice(dir ? dir.length + 1 : 0).split("/")[0]!))];
   const inTop = res.projects.some((x) => tops.some((t) => inside(path.join(root, dir, t), x.dir ?? x.root)));
   return {

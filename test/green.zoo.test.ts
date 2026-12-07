@@ -133,7 +133,7 @@ describe("green zoo: vitest", () => {
     expect([r.verdict.code, r.verdict.rule]).toEqual(["H1", "h1-empty@1"]);
     expect(r.inventory?.missing.map((m) => m.file)).toEqual(["apps/b/greet.test.ts"]);
     expect(r.canary?.spots.map((s) => [s.control, s.result])).toEqual([[false, "uncollected"], [true, "failed"]]);
-    expect(r.cause?.notes).toEqual(["apps/b is not a project in vitest.config.ts:1 (a)", "apps/b/vitest.config.ts is never loaded by npm test"]);
+    expect(r.cause?.notes).toEqual(["apps/b is not a project in vitest.config.ts:1 (projects: a)", "apps/b/vitest.config.ts is never loaded by npm test"]);
     expect(r.cause?.via).toBe("runner");
   });
 
@@ -176,7 +176,7 @@ describe("green zoo: vitest", () => {
     expect(r.verdict.code).toBe("H1");
     expect(r.inventory?.missing.map((m) => m.file)).toEqual(["apps/b/b.test.ts", "packages/c/c.test.ts"]);
     expect(r.cause?.via).toBe("runner");
-    expect(r.cause?.notes).toEqual(["apps/b is not a project in vitest.config.ts:6 (a, c)", "packages/c/c.test.ts is matched by no include of project c (packages/c/vitest.config.ts:3): src/**/*.test.ts"]);
+    expect(r.cause?.notes).toEqual(["apps/b is not a project in vitest.config.ts:6 (projects: a, c)", "packages/c/c.test.ts is matched by no include of project c (packages/c/vitest.config.ts:3): src/**/*.test.ts"]);
   });
 
   it("G3: the change's test fails on the base, on an assertion", T, async () => {
