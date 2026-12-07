@@ -1,0 +1,34 @@
+{
+  "name": "provegreen",
+  "version": "0.7.0",
+  "description": "Does the green bear load? Judge whether the tests that pass on a change could have failed. A short name for efaimo green.",
+  "type": "module",
+  "bin": {
+    "provegreen": "cli.js"
+  },
+  "files": [
+    "cli.js"
+  ],
+  "dependencies": {
+    "efaimo": "^0.7.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "Apache-2.0",
+  "author": "efaimo ai <hello@efaimo.ai> (https://efaimo.com)",
+  "homepage": "https://github.com/efaimo-ai/efaimo/tree/main/provegreen#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/efaimo-ai/efaimo.git",
+    "directory": "provegreen"
+  },
+  "bugs": "https://github.com/efaimo-ai/efaimo/issues",
+  "keywords": [
+    "testing",
+    "mutation-testing",
+    "ci",
+    "agents",
+    "claude-code"
+  ]
+}
