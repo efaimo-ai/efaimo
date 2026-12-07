@@ -111,7 +111,7 @@ export function words(seg: string): string[] {
 
 const PM = new Set(["npm", "pnpm", "yarn", "bun"]);
 
-function detectRunner(ws: string[]): RunnerStep | null {
+export function detectRunner(ws: string[]): RunnerStep | null {
   const env: Record<string, string> = {};
   let w = [...ws];
   for (;;) {
@@ -217,7 +217,7 @@ interface PmCall {
 }
 
 /** Reads `npm run x -w a`, `pnpm --filter a x`, `pnpm -r x`, `yarn workspace a x` and their plain forms. */
-function pmCall(w: string[], dir: string): PmCall | null {
+export function pmCall(w: string[], dir: string): PmCall | null {
   const pm = w[0]!;
   if (!PM.has(pm)) return null;
   if (pm === "yarn" && w[1] === "workspaces") return null;

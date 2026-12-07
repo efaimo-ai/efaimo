@@ -229,6 +229,17 @@ describe("green zoo: node --test", () => {
     expect(r.reverse?.first).toMatch(/ERR_MODULE_NOT_FOUND|Cannot find module/);
   });
 
+  it("a workflow with shell: 1 and an aliased shell still gets a verdict, and its hints are read", T, async () => {
+    const wf = "on: push\ndefaults:\n  run:\n    shell: &sh sh\njobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - shell: 1\n        run: npm test\n      - shell: *sh\n        run: npm test | tee test.log\n";
+    const z = zoo({ "package.json": PKG("node --test"), ".github/workflows/ci.yml": wf, "src/sum.mjs": "export const sum = (xs) => xs.length;\n", "test/keep.test.mjs": `import test from "node:test";\ntest("keep", () => {});\n` }, { vitest: false });
+    z.commit({ "src/sum.mjs": "export const sum = (xs) => xs.reduce((a, b) => a + b, 0);\n", "test/sum.test.mjs": `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { sum } from "../src/sum.mjs";\ntest("sums", () => assert.equal(sum([2, 3]), 5));\n` });
+    const r = await judge(z.dir);
+    expect(r.verdict.rule).toBe("g3-rev-assert@1");
+    expect(r.gaps.filter((g) => g.startsWith("hints:"))).toEqual([]);
+    // the alias is followed to `sh`, which runs without pipefail
+    expect(r.hints?.found.map((h) => `${h.kind} ${h.file}:${h.line}`)).toEqual(["pipe .github/workflows/ci.yml:12"]);
+  });
+
   it("G3 on an assertion, read through green's own reporter", T, async () => {
     const z = zoo({ "package.json": PKG("node --test"), "src/sum.mjs": "export const sum = (xs) => xs.length;\n", "test/keep.test.mjs": `import test from "node:test";\ntest("keep", () => {});\n` }, { vitest: false });
     z.commit({ "src/sum.mjs": "export const sum = (xs) => xs.reduce((a, b) => a + b, 0);\n", "test/sum.test.mjs": `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { sum } from "../src/sum.mjs";\ntest("sums", () => assert.equal(sum([2, 3]), 5));\n` });

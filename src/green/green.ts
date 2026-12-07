@@ -425,7 +425,13 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     const adapter = step ? ADAPTERS[step.runner] : null;
     const version = step && adapter ? adapter.version(path.join(sb.root, check.runnerDir), step, change.root) : null;
     report.check = { label: check.label, script: check.script, dir: check.dir, runner: step?.runner ?? null, version, wrapped: check.wrapped, asWritten: check.asWritten };
-    report.hints = deafHints(sb.root, check);
+    // hints never stop a verdict: what they cannot read becomes a gap line
+    try {
+      report.hints = deafHints(sb.root, check);
+      report.gaps.push(...report.hints.unread);
+    } catch (e) {
+      report.gaps.push(`hints: could not read the check's scripts and workflows: ${e instanceof Error ? e.message : String(e)}`);
+    }
     report.replay = replayId(change, check, version);
     report.cache = { key: cacheKey(report.replay, { engine: VERSION, budgetMs: o.budgetMs, mutants: o.mutants, network: o.network }), hit: false, at: null, ms: null };
     const hit = o.cache === false ? null : readCache(change.root, report.cache.key);

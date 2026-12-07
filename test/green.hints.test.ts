@@ -120,6 +120,39 @@ describe("green hints: GitHub workflows", () => {
   it("a retry action around the test command", () => {
     const steps = "      - uses: nick-fields/retry@v3\n        with:\n          max_attempts: 3\n          command: npm test\n";
     expect(brief(repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf(steps) }))).toEqual(["retry .github/workflows/ci.yml:8"]);
+    const wretry = "      - uses: Wandalen/wretry.action@v3\n        with:\n          attempt_limit: 3\n          command: npm test\n";
+    expect(brief(repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf(wretry) }))).toEqual(["retry .github/workflows/ci.yml:8"]);
+  });
+
+  it("pytest's --reruns and --suppress-no-test-exit-code, on the command and in addopts", () => {
+    const run = "      - run: pytest --reruns 2\n      - run: python -m pytest --suppress-no-test-exit-code\n";
+    expect(brief(repo({ "pytest.ini": "[pytest]\n", ".github/workflows/ci.yml": wf(run) }))).toEqual(["retry .github/workflows/ci.yml:8", "pytest-exit-5 .github/workflows/ci.yml:9"]);
+    const ini = "[pytest]\naddopts = -q --reruns=3\n    --suppress-no-test-exit-code\n";
+    expect(brief(repo({ "pytest.ini": ini }))).toEqual(["retry pytest.ini:2", "pytest-exit-5 pytest.ini:3"]);
+  });
+});
+
+describe("green hints: lines that run no test", () => {
+  it("cleanup after || true is not a hint: a runner as an argument, a runner asked for something else, a filter value", () => {
+    const cleanup = [
+      "npx jest --clearCache || true",
+      "pkill -f vitest || true",
+      "rm -rf /tmp/jest || true",
+      "echo running vitest || true",
+      "npx turbo run lint --filter=!@x/test-utils || true",
+      "npx vitest --version || true",
+    ];
+    const h = repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf(cleanup.map((c) => `      - run: ${c}\n`).join("")) });
+    expect([h.found, h.read]).toEqual([[], ["package.json", ".github/workflows/ci.yml"]]);
+    // the same shapes that do run tests are still hints
+    const runs = ["npx jest --ci || true", "npx turbo run lint test || true", "npx nx affected --target=test || true", "timeout 600 npx vitest run || true"];
+    expect(brief(repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf(runs.map((c) => `      - run: ${c}\n`).join("")) }))).toEqual([8, 9, 10, 11].map((n) => `exit-swallowed .github/workflows/ci.yml:${n}`));
+  });
+
+  it("a test command used as a condition keeps its failure: if ! vitest run; then ...; exit 1; fi", () => {
+    const h = repo({ "package.json": pkg({ test: 'if ! vitest run; then echo "tests failed"; exit 1; fi' }) });
+    expect([h.found, h.read]).toEqual([[], ["package.json"]]);
+    expect(deafCause(h)).toBeNull();
   });
 });
 
@@ -137,6 +170,10 @@ describe("green hints: none", () => {
   });
 
   it("the H2 cause takes a script hint, never a workflow one", () => {
+    // a pipe is a kind that can explain H2, so only the file decides here: the canary ran the check locally, not in CI
+    const ci = repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf("      - run: npm test | tee test.log\n") });
+    expect(brief(ci)).toEqual(["pipe .github/workflows/ci.yml:8"]);
+    expect(deafCause(ci)).toBeNull();
     const h = repo({ "package.json": pkg({ test: "vitest run || true" }), ".github/workflows/ci.yml": wf("      - run: npm test\n        continue-on-error: true\n") });
     expect(brief(h)).toEqual(["exit-swallowed package.json:5", "continue-on-error .github/workflows/ci.yml:9"]);
     expect(deafCause(h)).toEqual({ step: { what: "package.json:5", result: '"test": "vitest run || true"' }, notes: ["package.json:5: || true replaces a failing exit code with that of true"], via: "hint" });

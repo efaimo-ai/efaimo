@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { isMap, isScalar, isSeq, LineCounter, parseDocument, type Node, type YAMLMap } from "yaml";
+import { isAlias, isCollection, isMap, isScalar, isSeq, LineCounter, parseDocument, type Node, type YAMLMap } from "yaml";
 import type { Cause } from "./cause.js";
-import { splitScript, words, type Check } from "./check.js";
+import { detectRunner, pmCall, splitScript, words, type Check, type RunnerId } from "./check.js";
 
 /**
  * The deaf-check preview: places in CI and in the scripts a check goes through
@@ -27,6 +27,8 @@ export interface Hints {
   /** every file read, so an empty `found` can be told apart from nothing examined */
   read: string[];
   found: Hint[];
+  /** a gap line for each file that could not be read through; hints never stop a verdict */
+  unread: string[];
 }
 
 /** How a shell runs the text: `sh` for bash, sh and npm's script shell; `other` for pwsh, cmd and python, where only flags are read. */
@@ -47,25 +49,67 @@ const SCRIPT_SHELL: Shell = { kind: "sh", errexit: false, pipefail: false, how: 
  * Linux or macOS step runs `bash -e {0}`, so errexit is on and pipefail is off; `shell: bash` runs
  * `bash --noprofile --norc -eo pipefail {0}`; `shell: sh` runs `sh -e {0}`; on Windows the default is pwsh.
  */
-export function stepShell(shell: string | undefined, windows: boolean): Shell {
-  if (shell === undefined) return windows ? { kind: "other", errexit: false, pipefail: false, how: "pwsh" } : { kind: "sh", errexit: true, pipefail: false, how: "a run step with no shell: runs bash -e" };
-  const s = shell.trim();
+export function stepShell(shell: unknown, windows: boolean): Shell {
+  if (shell === undefined || shell === null) return windows ? { kind: "other", errexit: false, pipefail: false, how: "pwsh" } : { kind: "sh", errexit: true, pipefail: false, how: "a run step with no shell: runs bash -e" };
+  // a workflow file can say anything here (`shell: 1`); what is not a shell command line is read as some other shell
+  const s = typeof shell === "string" ? shell.trim() : String(shell);
   if (s === "bash") return { kind: "sh", errexit: true, pipefail: true, how: "shell: bash" };
   if (s === "sh") return { kind: "sh", errexit: true, pipefail: false, how: "shell: sh runs sh -e" };
   if (/^(ba|z|da)?sh\b/.test(s)) return { kind: "sh", errexit: /(^|\s)-[a-z]*e|errexit/.test(s), pipefail: /pipefail/.test(s), how: `shell: ${s}` };
   return { kind: "other", errexit: false, pipefail: false, how: `shell: ${s}` };
 }
 
-const RUNNER = /(^|[\s/"'])(vitest|jest|pytest|py\.test)(\.cmd|\.exe)?(?=\s|$|["'])|\bnode\b.*\s--test\b|\s-m\s+pytest\b|\bbun\s+test\b/;
 const RETRY_ACTION = /^(nick-fields\/retry|Wandalen\/wretry\.action)@/i;
-// `npm i -D vitest` names a runner and runs no test
-const INSTALL = /^\s*(sudo\s+)?(npm|pnpm|yarn|bun|pip3?|python3?\s+-m\s+pip|uv\s+pip|poetry|apt(-get)?|brew)\s+(install|i|add|ci)\b/;
 
-/** Whether a command segment runs the tests: a runner, or a package manager calling a script that reaches one. */
+// words in front of the command itself; the first five make the segment a condition, whose exit code the script tests on purpose
+const LEAD = new Set(["if", "elif", "while", "until", "!", "then", "do", "else", "time", "exec", "sudo", "command", "nohup"]);
+const CONDITION = new Set(["if", "elif", "while", "until", "!"]);
+// a runner called for something other than running tests
+const NO_RUN: Record<RunnerId, RegExp> = {
+  jest: /^(--clearCache|--clear-cache|--version|-v|--showConfig|--listTests|--help|-h|--init)$/,
+  vitest: /^(--version|-v|--help|-h)$/,
+  pytest: /^(--version|-V|--help|-h|--collect-only|--co|--fixtures|--markers)$/,
+  node: /^(--version|-v|--help|-h)$/,
+};
+
+/** The words of the command a segment runs, past `if`, `!`, `time`, `sudo` or `timeout 600`, and whether it is a condition. */
+function command(seg: string): { w: string[]; condition: boolean } {
+  let w = words(seg);
+  let condition = false;
+  for (;;) {
+    if (LEAD.has(w[0] ?? "")) {
+      if (CONDITION.has(w[0]!)) condition = true;
+      w = w.slice(1);
+    } else if (w[0] === "timeout") {
+      w = w.slice(1);
+      while (w[0]?.startsWith("-")) w = w.slice(1);
+      w = w.slice(1);
+    } else break;
+  }
+  return { w, condition };
+}
+
+/**
+ * Whether a command segment runs the tests: a runner in command position (not
+ * `pkill -f vitest`, not `jest --clearCache`), a package manager calling a script
+ * that reaches one, or turbo or nx with a task named test.
+ */
 function tester(scriptNames: string[]): (seg: string) => boolean {
-  const names = [...new Set(["test", "t", ...scriptNames])].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
-  const pm = new RegExp(`\\b(npm|pnpm|yarn|bun)\\b(\\s+\\S+)*?\\s+(run\\s+|run-script\\s+)?(${names})(\\s|$)|\\b(turbo|nx)\\b.*\\btest\\b`);
-  return (seg) => !INSTALL.test(seg) && (RUNNER.test(seg) || pm.test(seg));
+  const names = new Set(["test", "t", ...scriptNames]);
+  return (seg) => {
+    const { w } = command(seg);
+    if (!w.length) return false;
+    const r = detectRunner(w);
+    if (r) return !r.args.some((a) => NO_RUN[r.runner].test(a)) && !(r.runner === "vitest" && (r.args[0] === "list" || r.args[0] === "init"));
+    // turbo and nx run tasks by name; a --filter value is a package, never a task
+    const t = w.slice(0, 3).findIndex((x) => x === "turbo" || x === "nx");
+    if (t >= 0) {
+      const tasks = w.slice(t + 1).flatMap((x) => (x.startsWith("-") ? (/^--?(t|target|targets)=/.test(x) ? x.slice(x.indexOf("=") + 1).split(",") : []) : x.split(",")));
+      return tasks.some((x) => x === "test" || x.endsWith(":test"));
+    }
+    const call = pmCall(w, "");
+    return !!call && names.has(call.name);
+  };
 }
 
 /**
@@ -119,6 +163,9 @@ export function scanShell(text: string, firstLine: number | null, file: string, 
       const retry = /(^|\s)(--retry|--reruns)(=|\s+)(\d+)/.exec(seg);
       if (retry && Number(retry[4]) > 0) add("retry", start, line, `${retry[2]} ${retry[4]} runs a failing test again, so one that fails and then passes reports green`);
       if (sh.kind !== "sh") continue;
+      // `if ! vitest run; then exit 1; fi` tests the exit code on purpose
+      // shortcut: a condition is never a hint, so `if vitest run; then echo ok; fi` (no else) is missed; read the branches when one shows up
+      if (command(seg).condition) continue;
       if (setOff !== null && !errexit) add("set-e-off", setOff, raw[setOff]!, `set +e lets the step go on past a failing test command, so its exit code comes from what runs last`);
       // follow what joins this command to the rest of the line
       for (let j = k; j < segs.length; j++) {
@@ -207,8 +254,9 @@ export function deafHints(root: string, check: Check): Hints {
     });
   }
 
-  found.push(...workflowHints(root, read, isTest));
-  return { read, found };
+  const unread: string[] = [];
+  found.push(...workflowHints(root, read, unread, isTest));
+  return { read, found, unread };
 }
 
 /** `file:line`, or the check command when the hint is about --cmd */
@@ -228,7 +276,7 @@ export function deafCause(h: Hints | null): Cause | null {
 const lineAt = (lc: LineCounter, n: Node | null | undefined) => (n?.range ? lc.linePos(n.range[0]).line : null);
 
 /** `continue-on-error`, a retry action and the shell lines of every workflow step that runs the tests. */
-function workflowHints(root: string, read: string[], isTest: (seg: string) => boolean): Hint[] {
+function workflowHints(root: string, read: string[], unread: string[], isTest: (seg: string) => boolean): Hint[] {
   const out: Hint[] = [];
   let files: string[] = [];
   try {
@@ -240,11 +288,27 @@ function workflowHints(root: string, read: string[], isTest: (seg: string) => bo
     const rel = `.github/workflows/${f}`;
     const text = readText(root, rel, read);
     if (text === null) continue;
+    try {
+      workflowFile(rel, text, out, isTest);
+    } catch (e) {
+      unread.push(`hints: could not read ${rel}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  return out;
+}
+
+function workflowFile(rel: string, text: string, out: Hint[], isTest: (seg: string) => boolean): void {
+  {
     const lc = new LineCounter();
     const doc = parseDocument(text, { lineCounter: lc });
     const src = text.split("\n");
     const lineText = (n: number | null) => (n ? (src[n - 1] ?? "").trim() : "");
-    const shellOf = (m: unknown) => (isMap(m) ? m.getIn(["defaults", "run", "shell"]) : undefined) as string | undefined;
+    // a value as written, with an alias (`shell: *sh`) followed to its anchor
+    const plain = (n: unknown): unknown => {
+      const r = isAlias(n) ? n.resolve(doc) : n;
+      return isScalar(r) ? r.value : isCollection(r) ? r.toJSON() : r;
+    };
+    const shellOf = (m: unknown) => (isMap(m) ? plain(m.getIn(["defaults", "run", "shell"], true)) : undefined);
     const wfShell = shellOf(doc.contents);
     const coe = (m: YAMLMap, effect: string) => {
       const v = m.get("continue-on-error", true);
@@ -256,11 +320,11 @@ function workflowHints(root: string, read: string[], isTest: (seg: string) => bo
       out.push({ kind: "continue-on-error", file: rel, line, text: lineText(line), why: expr ? `continue-on-error is an expression here, and when it is true ${effect}` : `continue-on-error: true means ${effect}` });
     };
     const jobs = doc.get("jobs");
-    if (!isMap(jobs)) continue;
+    if (!isMap(jobs)) return;
     for (const pair of jobs.items) {
       const job = pair.value;
       if (!isMap(job)) continue;
-      const windows = /windows/i.test(JSON.stringify(job.toJSON()["runs-on"] ?? ""));
+      const windows = /windows/i.test(JSON.stringify(plain(job.get("runs-on", true)) ?? ""));
       const jobShell = shellOf(job) ?? wfShell;
       const steps = job.get("steps");
       let runsTests = false;
@@ -276,12 +340,11 @@ function workflowHints(root: string, read: string[], isTest: (seg: string) => bo
         // a block scalar's text starts on the line after its | or > header
         // shortcut: a folded (>) block joins lines, so its line numbers are approximate; read exactly when one shows up in a real workflow
         const first = lineAt(lc, cmd)! + (cmd.type === "BLOCK_LITERAL" || cmd.type === "BLOCK_FOLDED" ? 1 : 0);
-        out.push(...scanShell(body, first, rel, stepShell((step.get("shell") as string | undefined) ?? jobShell, windows), isTest));
+        out.push(...scanShell(body, first, rel, stepShell(plain(step.get("shell", true)) ?? jobShell, windows), isTest));
         coe(step, "the job passes when this step fails");
         if (retry) out.push({ kind: "retry", file: rel, line: lineAt(lc, uses), text: lineText(lineAt(lc, uses)), why: `${String(uses.value).split("@")[0]} runs the tests again after a failure, so one that fails and then passes reports green` });
       }
       if (runsTests) coe(job, "the workflow passes when this job fails");
     }
   }
-  return out;
 }
