@@ -180,10 +180,43 @@ describe("green hints: test commands behind a prefix or a wrapper", () => {
     expect(repo({ "package.json": pkg({ test: "vitest run", lint: "eslint ." }), ".github/workflows/ci.yml": wf(quiet.map((c) => `      - run: ${c}\n`).join("")) }).found).toEqual([]);
   });
 
-  it("a turbo or nx task named test, test:unit or proj:test, and an npm script named test:unit", () => {
-    const runs = ["turbo run test:unit || true", "npx turbo run test:unit --filter=web || true", "npx nx run web:test:ci || true", "npx turbo run web#test || true", "npm run test:unit || true"];
+  it("docker exec, a docker flag that takes a value, and npx, pnpm exec or yarn in front of a wrapper", () => {
+    const runs = [
+      "docker compose exec -T app npm test || true",
+      "docker run --rm --cpus 2 node:22 npm test || true",
+      "npx cross-env CI=1 npm test || true",
+      "npx dotenv -e .env.test -- npm test || true",
+      "docker compose -f ci.yml exec app npm test || true",
+      "docker exec -it web npm test || true",
+      "pnpm exec cross-env CI=1 npm test || true",
+      "yarn dotenv -e .env -- npm test || true",
+    ];
+    const h = repo({ "package.json": pkg({ test: "vitest run", lint: "eslint ." }), ".github/workflows/ci.yml": wf(runs.map((c) => `      - run: ${c}\n`).join("")) });
+    expect(brief(h)).toEqual(runs.map((_, i) => `exit-swallowed .github/workflows/ci.yml:${8 + i}`));
+    const quiet = ["docker run --cpus 2 node:22 npm run lint || true", "npx cross-env CI=1 npm run lint || true", "docker compose exec -T db psql -c 'select 1' || true", "docker build -t app . || true"];
+    expect(repo({ "package.json": pkg({ test: "vitest run", lint: "eslint ." }), ".github/workflows/ci.yml": wf(quiet.map((c) => `      - run: ${c}\n`).join("")) }).found).toEqual([]);
+  });
+
+  it("a turbo or nx task named test, test:unit or proj:test", () => {
+    const runs = ["turbo run test:unit || true", "npx turbo run test:unit --filter=web || true", "npx nx run web:test:ci || true", "npx turbo run web#test || true"];
     const h = repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf(runs.map((c) => `      - run: ${c}\n`).join("")) });
     expect(brief(h)).toEqual(runs.map((_, i) => `exit-swallowed .github/workflows/ci.yml:${8 + i}`));
+  });
+
+  it("a package script counts by its body: test:report running allure is quiet, check reaching vitest through unit is a hint", () => {
+    const scripts = { test: "vitest run", "test:unit": "vitest run --project unit", "test:report": "allure generate allure-results", "test:ci": "turbo run test", check: "npm run unit", unit: "vitest run" };
+    const runs = [
+      "npm run test:unit || true",
+      "pnpm test:ci || true",
+      "npm run check || true",
+      // no package.json here declares it, so it is judged by its name
+      "yarn test:e2e || true",
+      "bun test || true",
+    ];
+    const h = repo({ "package.json": pkg(scripts), ".github/workflows/ci.yml": wf(runs.map((c) => `      - run: ${c}\n`).join("")) });
+    expect(brief(h)).toEqual(runs.map((_, i) => `exit-swallowed .github/workflows/ci.yml:${8 + i}`));
+    const quiet = ["npm run test:report || true", "pnpm test:report || true", "npx nx g @nx/js:library test || true", "npm run unit:watch || true"];
+    expect(repo({ "package.json": pkg(scripts), ".github/workflows/ci.yml": wf(quiet.map((c) => `      - run: ${c}\n`).join("")) }).found).toEqual([]);
   });
 });
 

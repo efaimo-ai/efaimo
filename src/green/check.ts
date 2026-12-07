@@ -35,7 +35,7 @@ export interface Check {
   /** the whole command as a shell runs it, scripts expanded */
   asWritten: string;
   pm: "npm" | "pnpm" | "yarn" | "bun";
-  /** the package.json scripts the check goes through, outermost first; `runs`: the script reaches a test runner */
+  /** the package.json scripts the check goes through, outermost first */
   scripts: ScriptRef[];
 }
 
@@ -43,7 +43,6 @@ export interface ScriptRef {
   /** the package directory, posix, relative to the repository root */
   dir: string;
   name: string;
-  runs: boolean;
 }
 
 interface Seg {
@@ -270,6 +269,20 @@ function pick(root: string, sel: string): string[] {
   return dirs.filter((d) => re.test(readPkg(path.join(root, d))?.name ?? ""));
 }
 
+/** The packages whose script a call runs, with their scripts; null when no package is chosen or a chosen one lacks the script. */
+export function scriptTargets(root: string, call: PmCall): Array<{ dir: string; scripts: Record<string, string> }> | null {
+  const scriptsAt = (d: string) => readPkg(path.join(root, d))?.scripts;
+  const has = (d: string) => scriptsAt(d)?.[call.name] !== undefined;
+  let dirs: string[] | null;
+  if (call.where.kind === "here") dirs = has(call.where.dir) ? [call.where.dir] : null;
+  else if (call.where.kind === "all") dirs = workspaceDirs(root).filter(has);
+  else {
+    const picked = [...new Set(call.where.sel.flatMap((x) => pick(root, x)))];
+    dirs = picked.length && picked.every(has) ? picked : null;
+  }
+  return dirs?.length ? dirs.map((dir) => ({ dir, scripts: scriptsAt(dir)! })) : null;
+}
+
 /**
  * Inlines `npm run x`, `pnpm x` and friends with the scripts they name, so a
  * check written as `npm run build && npm run unit` is seen down to its runner,
@@ -279,32 +292,21 @@ function expand(script: string, root: string, dir: string, depth: number, seen: 
   const out: Seg[] = [];
   for (const seg of splitScript(script)) {
     const call = pmCall(words(seg.text), dir);
-    let targets: string[] | null = null;
-    if (call && depth < 6) {
-      const has = (d: string) => readPkg(path.join(root, d))?.scripts?.[call.name] !== undefined;
-      if (call.where.kind === "here") targets = has(call.where.dir) ? [call.where.dir] : null;
-      else if (call.where.kind === "all") targets = workspaceDirs(root).filter(has);
-      else {
-        const picked = [...new Set(call.where.sel.flatMap((x) => pick(root, x)))];
-        targets = picked.length && picked.every(has) ? picked : null;
-      }
-      // a script that names itself (or a cycle) is left as written
-      if (targets?.some((d) => seen.has(`${d}:${call.name}`))) targets = null;
-    }
-    if (!call || !targets?.length) {
+    let targets = call && depth < 6 ? scriptTargets(root, call) : null;
+    // a script that names itself (or a cycle) is left as written
+    if (targets?.some((t) => seen.has(`${t.dir}:${call!.name}`))) targets = null;
+    if (!call || !targets) {
       out.push({ ...seg, dir });
       continue;
     }
     const parts: Seg[] = [];
-    for (const d of targets) {
-      const scripts = readPkg(path.join(root, d))!.scripts!;
+    for (const { dir: d, scripts } of targets) {
       // npm runs pre<name> and post<name> around any script it runs; pnpm and yarn do not by default
       const names = (call.pm === "npm" ? [`pre${call.name}`, call.name, `post${call.name}`] : [call.name]).filter((n) => scripts[n]);
       const text = names.map((n) => scripts[n]).join(" && ");
       const at = trail.length;
       const inner = expand(text, root, d, depth + 1, new Set([...seen, `${d}:${call.name}`]), trail);
-      const runs = inner.some((s) => detectRunner(words(s.text)));
-      trail.splice(at, 0, ...names.map((name) => ({ dir: d, name, runs: runs && (name === call.name || !!detectRunner(words(scripts[name]!))) })));
+      trail.splice(at, 0, ...names.map((name) => ({ dir: d, name })));
       if (call.extra.length) inner[inner.length - 1]!.text += " " + call.extra.map((x) => (/\s/.test(x) ? JSON.stringify(x) : x)).join(" ");
       inner[inner.length - 1]!.op = "&&";
       parts.push(...inner);
