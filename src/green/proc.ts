@@ -11,6 +11,13 @@ export interface Proc {
 }
 
 const KEEP = 400_000;
+// the processes runProc started that have not closed yet, so a signal to green can take them down with it
+const running = new Set<number>();
+
+/** Kills every process tree runProc started that is still running (Ctrl-C or SIGTERM to green). */
+export function killRunning(): void {
+  for (const pid of running) killTree(pid);
+}
 
 /**
  * Runs one process to completion and keeps the tail of its combined output.
@@ -31,6 +38,7 @@ export function runProc(
       if (done) return;
       done = true;
       clearTimeout(timer);
+      if (child.pid) running.delete(child.pid);
       resolve({ code, out, ms: performance.now() - t0, timedOut });
     };
     const child = spawn(cmd, args, {
@@ -42,6 +50,7 @@ export function runProc(
       // its own process group on POSIX, so a timeout can kill the whole tree
       detached: process.platform !== "win32",
     });
+    if (child.pid) running.add(child.pid);
     const take = (d: Buffer) => {
       out += d.toString("utf8");
       if (out.length > KEEP * 2) out = out.slice(-KEEP);

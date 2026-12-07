@@ -479,7 +479,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     const check = resolveCheck(sb.root, rel.startsWith("..") ? "" : rel, o.cmd);
     const step: RunnerStep | null = check.runner;
     const adapter = step ? ADAPTERS[step.runner] : null;
-    const version = step && adapter ? adapter.version(path.join(sb.root, check.runnerDir), step, change.root) : null;
+    const version = step && adapter ? adapter.version(path.join(sb.root, check.runnerDir), step, change.root, sb.envAt(check.runnerDir)) : null;
     report.check = { label: check.label, script: check.script, dir: check.dir, runner: step?.runner ?? null, version, wrapped: check.wrapped, asWritten: check.asWritten };
     // hints never stop a verdict: what they cannot read becomes a gap line
     try {

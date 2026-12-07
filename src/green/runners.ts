@@ -1,9 +1,11 @@
 import fs from "node:fs";
+import os from "node:os";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import type { RunnerId, RunnerStep } from "./check.js";
+import { getEnv } from "./proc.js";
 
 export interface Failure {
   name: string;
@@ -37,7 +39,8 @@ export interface Invocation {
 export interface Adapter {
   id: RunnerId;
   /** the version the check would run, from the runner's own metadata; null if it is not installed */
-  version(cwd: string, step: RunnerStep, venvRoot: string): string | null;
+  /** `env` is the sandbox environment the check runs with */
+  version(cwd: string, step: RunnerStep, venvRoot: string, env: NodeJS.ProcessEnv): string | null;
   /**
    * The runner as the check calls it, plus a machine report. With `files`, the
    * check's own file filters are replaced by those files (for reverse-apply and
@@ -322,28 +325,35 @@ export function pythonFor(venvRoot: string, named?: string): string {
 
 const userBase = new Map<string, string | null>();
 
+/** `env` with PYTHONUSERBASE at the real user site: the sandbox moves APPDATA and HOME, which is where a --user install of pytest lives. */
+function withUserBase(py: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  if (!userBase.has(py)) {
+    // from the temp folder, outside the judged tree; the site module is the interpreter's own, imported at startup
+    const r = spawnSync(py, ["-c", "import site; print(site.getuserbase())"], { cwd: os.tmpdir(), encoding: "utf8", windowsHide: true });
+    userBase.set(py, r.status === 0 ? r.stdout.trim() : null);
+  }
+  const ub = userBase.get(py);
+  return ub ? { ...env, PYTHONUSERBASE: ub } : env;
+}
+
 const pytest: Adapter = {
   id: "pytest",
-  version(cwd, step, venvRoot) {
-    const r = spawnSync(pythonFor(venvRoot, step.exe), ["-c", "import pytest; print(pytest.__version__)"], { cwd, encoding: "utf8", windowsHide: true });
+  version(_cwd, step, venvRoot, env) {
+    // from the installed metadata, in green's own empty temp folder and with the sandbox environment: nothing is
+    // imported, so a pytest.py in the change never runs here, and nothing here sees a credential variable
+    const py = pythonFor(venvRoot, step.exe);
+    const r = spawnSync(py, ["-c", "from importlib.metadata import version; print(version('pytest'))"], { cwd: getEnv(env, "TMP") ?? os.tmpdir(), env: withUserBase(py, env), encoding: "utf8", windowsHide: true });
     return r.status === 0 ? r.stdout.trim() : null;
   },
   invoke(step, cwd, scratch, venvRoot, files) {
     const py = pythonFor(venvRoot, step.exe);
     const plugin = path.join(scratch, "efaimo_green_pytest.py");
     if (!fs.existsSync(plugin)) fs.writeFileSync(plugin, PYTEST_PLUGIN);
-    if (!userBase.has(py)) {
-      // the sandbox moves APPDATA and HOME, which is where a --user install of pytest lives; keep pointing at it
-      const r = spawnSync(py, ["-c", "import site; print(site.getuserbase())"], { encoding: "utf8", windowsHide: true });
-      userBase.set(py, r.status === 0 ? r.stdout.trim() : null);
-    }
     const report = reportPath(scratch, "json");
     const { flags, positionals } = splitArgs(step.args, PYTEST_VALUE);
     // shortcut: the judged tree goes first on PYTHONPATH so an editable install of the package resolves to the sandbox copy; a package installed non-editable still wins
     const pp = [scratch, cwd, ...(fs.existsSync(path.join(cwd, "src")) ? [path.join(cwd, "src")] : []), process.env.PYTHONPATH ?? ""].filter(Boolean).join(path.delimiter);
-    const env: Record<string, string> = { ...step.env, PYTHONPATH: pp, EFAIMO_GREEN_REPORT: report };
-    const ub = userBase.get(py);
-    if (ub) env.PYTHONUSERBASE = ub;
+    const env = withUserBase(py, { ...step.env, PYTHONPATH: pp, EFAIMO_GREEN_REPORT: report }) as Record<string, string>;
     return { cmd: py, args: ["-m", "pytest", "-p", "efaimo_green_pytest", ...flags, ...(files ?? positionals)], env, report };
   },
   read(report, root) {

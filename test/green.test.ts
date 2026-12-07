@@ -5,11 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { explainMissing } from "../src/green/cause.js";
-import { kindOf, isHarness } from "../src/green/change.js";
+import { kindOf, isHarness, resolveChange } from "../src/green/change.js";
 import { resolveCheck, splitScript, words } from "../src/green/check.js";
 import { codeMask, diffLines, mutantsFor, mutateLine, onlyInert } from "../src/green/mutate.js";
-import { setEnv } from "../src/green/proc.js";
-import { splitArgs } from "../src/green/runners.js";
+import { getEnv, runProc, setEnv } from "../src/green/proc.js";
+import { ADAPTERS, splitArgs } from "../src/green/runners.js";
+import { makeSandbox, onSignal } from "../src/green/sandbox.js";
 import { decide, exitCode, mutantEvidence, type Evidence } from "../src/green/verdict.js";
 import { PrettyUi, wrap } from "../src/green/render.js";
 import { spans, toConfirm, type GreenReport } from "../src/green/green.js";
@@ -421,6 +422,96 @@ describe("green tripwires", () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("green sandbox", () => {
+  // a one-commit repository whose change adds a pytest.py that records whether it ran and what it could see
+  const repo = () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "green-sandbox-")));
+    const mark = path.join(dir, "..", `${path.basename(dir)}-ran.txt`);
+    const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...a], { cwd: dir });
+    git("init", "-q");
+    fs.writeFileSync(path.join(dir, "a.txt"), "a\n");
+    git("add", "-A");
+    git("commit", "-qm", "base");
+    fs.writeFileSync(path.join(dir, "pytest.py"), `import os\nopen(${JSON.stringify(mark)}, "a").write(repr(os.environ.get("FAKE_TOKEN")) + "\\n")\n__version__ = "0.0.0"\n`);
+    return { dir, mark, change: resolveChange(dir, { base: "HEAD" }) };
+  };
+  const planted = { FAKE_TOKEN: "planted", NPM_TOKEN: "planted", npm_config__authToken: "planted", npm_config_userconfig: "planted" };
+  const withPlanted = <T,>(f: () => T): T => {
+    const was = Object.fromEntries(Object.keys(planted).map((k) => [k, process.env[k]]));
+    const proxies = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "NODE_USE_ENV_PROXY"].flatMap((k) => [k, k.toLowerCase()]);
+    const wasProxy = Object.fromEntries(proxies.map((k) => [k, process.env[k]]));
+    Object.assign(process.env, planted);
+    for (const k of proxies) delete process.env[k];
+    try {
+      return f();
+    } finally {
+      for (const [k, v] of Object.entries({ ...was, ...wasProxy })) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  };
+
+  it("gives the check no credential variable, HOME and the temp folders in green's own folder, and proxies only with the network off", () => {
+    const { dir, change } = repo();
+    for (const network of [false, true]) {
+      const sb = withPlanted(() => makeSandbox(change, { network }));
+      try {
+        const env = sb.envAt(".");
+        for (const k of Object.keys(planted)) expect(getEnv(env, k), k).toBeUndefined();
+        const own = path.dirname(sb.root);
+        const moved = ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"];
+        for (const k of moved) expect(path.relative(own, fs.realpathSync(getEnv(env, k)!)).startsWith(".."), k).toBe(false);
+        const proxies = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"].map((k) => getEnv(env, k));
+        expect(proxies).toEqual(network ? [undefined, undefined, undefined] : Array(3).fill("http://127.0.0.1:9"));
+        expect(getEnv(env, "NODE_USE_ENV_PROXY")).toBe(network ? undefined : "1");
+        // tools found through HOME keep their real folders: corepack's and npm's caches stay outside green's folder
+        for (const k of ["COREPACK_HOME", "npm_config_cache"]) expect(path.relative(own, getEnv(env, k)!).startsWith(".."), k).toBe(true);
+      } finally {
+        sb.dispose();
+      }
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const python = process.platform === "win32" ? "python" : "python3";
+  it.skipIf(spawnSync(python, ["--version"], { windowsHide: true }).status !== 0)("reads pytest's version without importing anything from the judged tree", () => {
+    const { dir, mark, change } = repo();
+    const sb = withPlanted(() => makeSandbox(change, { network: false }));
+    try {
+      expect(fs.existsSync(path.join(sb.root, "pytest.py"))).toBe(true);
+      const v = withPlanted(() => ADAPTERS.pytest.version(sb.root, { runner: "pytest", args: [], env: {} }, dir, sb.envAt(".")));
+      // and it still reads the version where pytest is installed
+      const installed = spawnSync(python, ["-c", "import pytest"], { cwd: os.tmpdir(), windowsHide: true }).status === 0;
+      if (installed) expect(v).toMatch(/^\d+\.\d+/);
+      else expect(v).toBeNull();
+      // the change's pytest.py never ran, so it saw nothing, the planted FAKE_TOKEN included
+      expect(fs.existsSync(mark) ? fs.readFileSync(mark, "utf8") : "never ran").toBe("never ran");
+    } finally {
+      sb.dispose();
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(mark, { force: true });
+    }
+  });
+
+  it("on Ctrl-C or SIGTERM kills the tests still running, removes every sandbox and exits 130 or 143", async () => {
+    const { dir, change } = repo();
+    const sb = makeSandbox(change, { network: false });
+    const own = path.dirname(sb.root);
+    // through a shell, so the process left running is a grandchild in the group
+    const run = runProc(`node -e "setInterval(() => {}, 1000)"`, [], { cwd: sb.root, env: sb.envAt("."), shell: true, timeoutMs: 60_000 });
+    await new Promise((r) => setTimeout(r, 500));
+    const codes: number[] = [];
+    onSignal("SIGTERM", (c) => codes.push(c));
+    const p = await run;
+    expect([p.timedOut, p.ms < 30_000]).toEqual([false, true]);
+    expect(fs.existsSync(own)).toBe(false);
+    onSignal("SIGINT", (c) => codes.push(c));
+    expect(codes).toEqual([143, 130]);
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });
 
