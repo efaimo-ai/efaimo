@@ -113,6 +113,19 @@ const MUTANT_SHAPE = 1;
 /** The lockfiles a mutant's key reads, at the root and in the check's runner folder. */
 export const LOCKFILES = ["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "uv.lock", "poetry.lock", "Pipfile.lock", "pdm.lock", "go.mod", "go.sum"];
 
+/** The lockfiles in `dirs` of the judged tree at `root`, posix paths: the names above, and the pinned requirements files (requirements*.txt) there. */
+export function lockPaths(root: string, dirs: string[]): string[] {
+  return [...new Set(dirs)].flatMap((d) => {
+    let reqs: string[] = [];
+    try {
+      reqs = fs.readdirSync(path.join(root, d)).filter((n) => /^requirements.*\.txt$/.test(n)).sort();
+    } catch {
+      /* no such folder */
+    }
+    return [...LOCKFILES, ...reqs].map((f) => path.posix.join(d, f));
+  });
+}
+
 /** One hash for files of the judged tree, by path and content; a missing file counts as missing. */
 export function filesDigest(paths: string[], read: (p: string) => Buffer | null): string {
   const h = createHash("sha256");

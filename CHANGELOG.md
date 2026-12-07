@@ -49,7 +49,8 @@ All notable changes to efaimo are documented here. Format follows
   mutmut 3.10.0 was run on Windows 11 with Python 3.14.
 - A per-mutant cache in green's store (`mutants.json`). The key is the
   function or block the mutant is in, the mutation itself, the test files
-  that ran, the lockfiles, the check and the runner with its version. A later
+  that ran, the lockfiles and `requirements*.txt` files, the check and the
+  runner with its version. A later
   judgment runs a mutant it saw caught first and a survivor last. A result
   read back is marked `cached: true` in its row and as `cached` in the
   predicate's `probes.mutants`, and counts toward no verdict: the key leaves

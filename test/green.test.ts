@@ -8,7 +8,7 @@ import { explainMissing } from "../src/green/cause.js";
 import { kindOf, isHarness, resolveChange } from "../src/green/change.js";
 import { resolveCheck, splitScript, words } from "../src/green/check.js";
 import { blockAt, codeMask, diffLines, goZero, mutantsFor, mutateLine, onlyInert, sameCode } from "../src/green/mutate.js";
-import { filesDigest, mutantKey } from "../src/green/store.js";
+import { filesDigest, lockPaths, mutantKey } from "../src/green/store.js";
 import { getEnv, runProc, setEnv } from "../src/green/proc.js";
 import { ADAPTERS, splitArgs } from "../src/green/runners.js";
 import { makeSandbox, onSignal } from "../src/green/sandbox.js";
@@ -547,6 +547,17 @@ describe("green mutation engines", () => {
     };
     expect([block("n * 2"), block("LIMIT")]).toEqual(["    def size(self, n):\n        return n * 2", "LIMIT = 3"]);
     expect(filesDigest(["a", "b"], (p) => (p === "a" ? Buffer.from("1") : null))).not.toBe(filesDigest(["a", "b"], () => Buffer.from("1")));
+    // a Python repository that pins its dependencies in requirements files only: a new pin is a new key
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "green-locks-"));
+    fs.mkdirSync(path.join(d, "api"));
+    for (const f of ["requirements.txt", "api/requirements-dev.txt", "api/notes.txt"]) fs.writeFileSync(path.join(d, f), "pytest==9.1.0\n");
+    const locks = lockPaths(d, ["", "api"]);
+    expect(locks.filter((p) => p.endsWith(".txt"))).toEqual(["requirements.txt", "api/requirements-dev.txt"]);
+    const digest = () => filesDigest(locks, (p) => (fs.existsSync(path.join(d, p)) ? fs.readFileSync(path.join(d, p)) : null));
+    const before = digest();
+    fs.writeFileSync(path.join(d, "api/requirements-dev.txt"), "pytest==9.2.0\n");
+    expect(digest()).not.toBe(before);
+    fs.rmSync(d, { recursive: true, force: true });
   });
 
   it("counts a mutant result read back from the cache toward no verdict", () => {

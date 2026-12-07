@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { git, gitBytes, isHarness, overlayBlobs, resolveChange, short, treeKey, type Change, type ChangedFile } from "./change.js";
-import { appendVerdict, cacheable, cacheKey, filesDigest, LOCKFILES, mutantKey, readCache, readMutantMemo, witnessFor, writeCache, writeMutantMemo, type MutantMemo, type Witness } from "./store.js";
+import { appendVerdict, cacheable, cacheKey, filesDigest, lockPaths, mutantKey, readCache, readMutantMemo, witnessFor, writeCache, writeMutantMemo, type MutantMemo, type Witness } from "./store.js";
 import { VERSION } from "../version.js";
 import { resolveCheck, type Check, type RunnerStep } from "./check.js";
 import { explainMissing, type Cause } from "./cause.js";
@@ -841,7 +841,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
         const memo = o.cache === false ? new Map<string, MutantMemo>() : readMutantMemo(change.root);
         const ctx = {
           tests: filesDigest(target ?? [...rep.files.keys()], (p) => j.read(p)),
-          locks: filesDigest([...new Set(["", check.runnerDir])].flatMap((d) => LOCKFILES.map((f) => path.posix.join(d, f))), (p) => j.read(p)),
+          locks: filesDigest(lockPaths(sb.root, ["", check.runnerDir]), (p) => j.read(p)),
           check: check.label,
           runner: step.runner,
           version,
