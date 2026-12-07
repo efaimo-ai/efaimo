@@ -1,15 +1,25 @@
 /**
  * Line mutation for JavaScript and TypeScript, ported from the 2026-12-03 probe
- * harness, where it ran on 36 commits of five repositories. One mutant per changed line, on the first
+ * harness, where it ran on 36 commits of five repositories, then Python and Go. One mutant per changed line, on the first
  * operator it finds; lines that cannot hold behaviour are skipped (the arid rule).
  */
+
+export type Lang = "js" | "py" | "go";
+
+/** The language green's own mutator reads a file as, by its name; null for one it does not read. */
+export function langOf(file: string): Lang | null {
+  if (file.endsWith(".py")) return "py";
+  if (file.endsWith(".go")) return "go";
+  return /\.[cm]?[jt]sx?$/.test(file) ? "js" : null;
+}
 
 /**
  * What each character is: 0 code, 1 inside a string or template literal, 2 inside a comment,
  * 3 the `${` and `}` around a template's expression. A template's expressions are code, and a
- * template inside one of them is followed to its own end, however deep.
+ * template inside one of them is followed to its own end, however deep. Go's backquoted strings are raw: no expressions.
  */
-export function codeMask(src: string, python = false): Uint8Array {
+export function codeMask(src: string, lang: Lang = "js"): Uint8Array {
+  const python = lang === "py";
   const m = new Uint8Array(src.length);
   const depth: number[] = []; // one entry per open `${`: how many braces are open inside it
   // template text from `from` (just past a backtick or an expression's `}`) to the closing backtick or the next `${`
@@ -43,6 +53,13 @@ export function codeMask(src: string, python = false): Uint8Array {
     if (python && (src.startsWith('"""', i) || src.startsWith("'''", i))) {
       const e = src.indexOf(src.slice(i, i + 3), i + 3);
       const end = e < 0 ? src.length : e + 3;
+      m.fill(1, i, end);
+      i = end;
+      continue;
+    }
+    if (lang === "go" && c === "`") {
+      const e = src.indexOf("`", i + 1);
+      const end = e < 0 ? src.length : e + 1;
       m.fill(1, i, end);
       i = end;
       continue;
@@ -84,8 +101,8 @@ export type Arid = "no_code" | "import" | "logging" | "type_only";
 export function arid(line: string, mask: Uint8Array): Arid | null {
   const code = [...line].filter((_, k) => mask[k] === 0).join("");
   if (!/[A-Za-z0-9_$=<>!&|]/.test(code)) return "no_code";
-  if (/^\s*(import\b|export\s+\*|export\s*\{[^}]*\}\s*from\b|from\s+\S+\s+import\b)|\brequire\s*\(/.test(line)) return "import";
-  if (/\bconsole\.|\bprocess\.(stdout|stderr)\.write|\b(log|warn|debug|info)\s*\(|\bprint\s*\(|\blogging\./.test(code)) return "logging";
+  if (/^\s*(import\b|export\s+\*|export\s*\{[^}]*\}\s*from\b|from\s+\S+\s+import\b|package\s+\w+\s*$)|\brequire\s*\(/.test(line)) return "import";
+  if (/\bconsole\.|\bprocess\.(stdout|stderr)\.write|\b(log|warn|debug|info)\s*\(|\bprint\s*\(|\blogging\.|\b(fmt|log)\.Print(f|ln)?\s*\(|\bslog\.(Debug|Info|Warn|Error)(Context)?\s*\(/.test(code)) return "logging";
   if (/^\s*(export\s+)?(declare\s+)?(type|interface)\s/.test(line)) return "type_only";
   return null;
 }
@@ -116,15 +133,119 @@ const PY_OPS: Op[] = [
   ["int", /(?<![\w.])\d+(?![\w.])/g, (s) => String(Number(s) + 1)],
 ];
 
-export function mutateLine(line: string, mask: Uint8Array, python = false): { op: string; text: string } | null {
+// Go's binary operators stand between spaces as gofmt writes them; `<=` and `>=` come before `<` and `>`
+const GO_OPS: Op[] = [
+  ["==", /(?<![=!<>:])==(?!=)/g, () => "!="],
+  ["!=", /!=/g, () => "=="],
+  [" <= ", / <= /g, () => " < "],
+  [" >= ", / >= /g, () => " > "],
+  [" < ", / < /g, () => " <= "],
+  [" > ", / > /g, () => " >= "],
+  ["&&", /&&/g, () => "||"],
+  ["||", /\|\|/g, () => "&&"],
+  ["bool", /\b(true|false)\b/g, (s) => (s === "true" ? "false" : "true")],
+  ["return", null, null],
+  [" + ", / \+ /g, () => " - "],
+  [" - ", / - /g, () => " + "],
+  ["int", /(?<![\w.])\d+(?![\w.])/g, (s) => String(Number(s) + 1)],
+];
+
+/** Splits Go text at its top-level commas; `code` is the same text with strings and comments blanked, where the commas are looked for. */
+function topLevel(s: string, code = s): string[] {
+  const out: string[] = [];
+  let d = 0;
+  let from = 0;
+  for (let k = 0; k < s.length; k++) {
+    if ("([{".includes(code[k]!)) d++;
+    else if (")]}".includes(code[k]!)) d--;
+    else if (code[k] === "," && d === 0) {
+      out.push(s.slice(from, k).trim());
+      from = k + 1;
+    }
+  }
+  out.push(s.slice(from).trim());
+  return out.filter(Boolean);
+}
+
+/** The zero value of a Go type as written: a literal for the basic types and nil for the nil-able ones, else `*new(T)`. */
+export function goZero(t: string): string {
+  if (/^(u?int(8|16|32|64)?|uintptr|float(32|64)|complex(64|128)|byte|rune)$/.test(t)) return "0";
+  if (t === "string") return '""';
+  if (t === "bool") return "false";
+  if (t === "error" || t === "any" || /^(\*|\[\]|map\[|chan\b|<-\s*chan\b|func\b|interface\s*\{)/.test(t)) return "nil";
+  return `*new(${t})`;
+}
+
+/**
+ * The zero values of the results of the Go function whose body holds offset `at`, read from its signature: the
+ * innermost `{` around `at` on a line that holds `func`. Null when there are none, or the signature is not on that line.
+ */
+export function goZeros(text: string, mask: Uint8Array, at: number): string[] | null {
+  let depth = 0;
+  for (let k = at - 1; k >= 0; k--) {
+    if (mask[k] !== 0 || (text[k] !== "{" && text[k] !== "}")) continue;
+    if (text[k] === "}") {
+      depth++;
+      continue;
+    }
+    if (depth > 0) {
+      depth--;
+      continue;
+    }
+    const ls = text.lastIndexOf("\n", k - 1) + 1;
+    const head = [...text.slice(ls, k)].map((ch, i) => (mask[ls + i] === 0 ? ch : " ")).join("");
+    // the first func on the line: a declaration's, or the literal's whose body this is (a later one is a parameter or result type)
+    const f = head.search(/\bfunc\b/);
+    // an if, for, switch or composite literal: its function is further out
+    if (f < 0) continue;
+    let s = head.slice(f + 4).trim();
+    const close = (): number => {
+      let d = 0;
+      for (let j = 0; j < s.length; j++) {
+        if ("([{".includes(s[j]!)) d++;
+        else if (")]}".includes(s[j]!) && --d === 0) return j + 1;
+      }
+      return -1;
+    };
+    // a method's receiver: a parenthesised group followed by a name (not a result type that is a func)
+    if (s[0] === "(") {
+      const j = close();
+      if (j < 0) return null;
+      if (/^\s*(?!func\b)[A-Za-z_]\w*\s*[[(]/.test(s.slice(j))) s = s.slice(j).trim();
+    }
+    s = s.replace(/^[A-Za-z_]\w*\s*/, "");
+    if (s[0] === "[") {
+      const j = close();
+      if (j < 0) return null;
+      s = s.slice(j).trim();
+    }
+    if (s[0] !== "(") return null;
+    const j = close();
+    if (j < 0) return null;
+    const res = s.slice(j).trim();
+    if (!res) return null;
+    if (res[0] !== "(") return [goZero(res)];
+    const items = topLevel(res.slice(1, -1));
+    // named results (`(n int, err error)`, `(a, b int)`): a name alone takes the type of the next item that has one
+    const named = items.some((x) => /^(?!(chan|func|map|struct|interface)\b)[A-Za-z_]\w*\s+\S/.test(x));
+    const types = items.map((x) => (named ? x.replace(/^[A-Za-z_]\w*\s*/, "") : x));
+    for (let i = types.length - 1; i >= 0; i--) if (!types[i]) types[i] = types[i + 1] ?? "";
+    return types.some((t) => !t) ? null : types.map(goZero);
+  }
+  return null;
+}
+
+/** `zeros`: for Go, the zero values of the enclosing function's results, which a return mutant returns. */
+export function mutateLine(line: string, mask: Uint8Array, lang: Lang = "js", zeros?: string[] | null): { op: string; text: string } | null {
+  const python = lang === "py";
   const isCode = (a: number, b: number) => {
     for (let k = a; k < b; k++) if (mask[k] !== 0) return false;
     return true;
   };
   const none = python ? "None" : "undefined";
-  for (const [op, re, rep] of python ? PY_OPS : OPS) {
+  for (const [op, re, rep] of python ? PY_OPS : lang === "go" ? GO_OPS : OPS) {
     if (op === "return") {
-      const m = python ? /^(\s*)return\s+(.+?)(\s*)$/.exec(line) : /^(\s*)return\s+(.+?);?(\s*)$/.exec(line);
+      const m = lang !== "js" ? /^(\s*)return\s+(.+?)(\s*)$/.exec(line) : /^(\s*)return\s+(.+?);?(\s*)$/.exec(line);
       if (!m || !isCode(m[1]!.length, m[1]!.length + 6) || m[2] === none) continue;
       // a Python return whose expression goes on past this line (a trailing backslash or an open bracket) is left alone below
       if (python && /\\$/.test(m[2]!)) continue;
@@ -132,8 +253,19 @@ export function mutateLine(line: string, mask: Uint8Array, python = false): { op
       const exprCode = [...m[2]!].filter((_, k) => mask[at + k] === 0).join("");
       const bal = (a: string, b: string) => exprCode.split(a).length === exprCode.split(b).length;
       if (!bal("(", ")") || !bal("[", "]") || !bal("{", "}")) continue;
-      // a template literal that runs onto the next line
+      // a template literal (or a Go raw string) that runs onto the next line
       if ((m[2]!.match(/(?<!\\)`/g) || []).length % 2) continue;
+      if (lang === "go") {
+        if (!zeros?.length || m[2] === zeros.join(", ")) continue;
+        // the returned values are still evaluated and discarded, so a variable or import they alone use stays used
+        // (Go refuses to compile one that is not); `_ = nil` does not compile, so a nil is left out
+        const vals = topLevel(m[2]!, [...m[2]!].map((ch, k) => (mask[at + k] === 0 ? ch : " ")).join(""));
+        if (vals.length !== 1 && vals.length !== zeros.length) continue;
+        const kept = vals.length === 1 ? vals : vals.filter((v) => v !== "nil");
+        const blanks = vals.length === 1 ? zeros.length : kept.length;
+        const use = kept.length && kept[0] !== "nil" ? `${Array(blanks).fill("_").join(", ")} = ${kept.join(", ")}; ` : "";
+        return { op, text: `${m[1]}${use}return ${zeros.join(", ")}${m[3]}` };
+      }
       return { op, text: python ? `${m[1]}return None${m[3]}` : `${m[1]}return undefined;${m[3]}` };
     }
     for (const x of line.matchAll(re!)) {
@@ -193,20 +325,22 @@ export interface LiveLine {
   b: number;
   text: string;
   mask: Uint8Array;
-  python: boolean;
+  lang: Lang;
+  /** for Go, the zero values of the enclosing function's results (goZeros) */
+  zeros?: string[] | null;
 }
 
-/** The changed lines of JavaScript, TypeScript or Python that can hold behaviour, and why each other line was left out. */
+/** The changed lines of JavaScript, TypeScript, Python or Go that can hold behaviour, and why each other line was left out. */
 export function liveLines(files: Map<string, { text: string; lines: number[] }>): { live: LiveLine[]; skipped: Record<string, number> } {
   const live: LiveLine[] = [];
   const skipped: Record<string, number> = {};
   for (const [file, { text, lines }] of files) {
-    const python = file.endsWith(".py");
-    if (!python && !/\.[cm]?[jt]sx?$/.test(file)) {
+    const lang = langOf(file);
+    if (!lang) {
       skipped.other_language = (skipped.other_language ?? 0) + lines.length;
       continue;
     }
-    const mask = codeMask(text, python);
+    const mask = codeMask(text, lang);
     const starts = [0];
     for (let k = 0; k < text.length; k++) if (text[k] === "\n") starts.push(k + 1);
     for (const ln of lines) {
@@ -221,7 +355,7 @@ export function liveLines(files: Map<string, { text: string; lines: number[] }>)
         skipped[why] = (skipped[why] ?? 0) + 1;
         continue;
       }
-      live.push({ file, line: ln, a, b, text: line, mask: lm, python });
+      live.push({ file, line: ln, a, b, text: line, mask: lm, lang, ...(lang === "go" ? { zeros: goZeros(text, mask, a) } : {}) });
     }
   }
   return { live, skipped };
@@ -240,7 +374,7 @@ export function mutantsFor(
   const cands: Mutant[] = [];
   const { live, skipped } = liveLines(files);
   for (const l of live) {
-    const mu = mutateLine(l.text, l.mask, l.python);
+    const mu = mutateLine(l.text, l.mask, l.lang, l.zeros);
     if (!mu) {
       skipped.no_operator = (skipped.no_operator ?? 0) + 1;
       continue;
@@ -260,10 +394,10 @@ export function mutantsFor(
  * blank: nothing that can bear load. A changed string counts as behaviour; a
  * Python docstring counts as a comment.
  */
-export function onlyInert(sides: Array<{ text: string; lines: number[]; python: boolean }>): boolean {
-  for (const { text, lines, python } of sides) {
-    const mask = codeMask(text, python);
-    if (python) {
+export function onlyInert(sides: Array<{ text: string; lines: number[]; lang: Lang }>): boolean {
+  for (const { text, lines, lang } of sides) {
+    const mask = codeMask(text, lang);
+    if (lang === "py") {
       // a triple-quoted string that stands alone on its lines is a docstring
       for (const m of text.matchAll(/^[ \t]*[rRbBuU]?("""|''')[\s\S]*?\1[ \t]*$/gm)) mask.fill(2, m.index!, m.index! + m[0].length);
     }

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { explainMissing } from "../src/green/cause.js";
 import { kindOf, isHarness, resolveChange } from "../src/green/change.js";
 import { resolveCheck, splitScript, words } from "../src/green/check.js";
-import { codeMask, diffLines, mutantsFor, mutateLine, onlyInert } from "../src/green/mutate.js";
+import { codeMask, diffLines, goZero, mutantsFor, mutateLine, onlyInert } from "../src/green/mutate.js";
 import { getEnv, runProc, setEnv } from "../src/green/proc.js";
 import { ADAPTERS, splitArgs } from "../src/green/runners.js";
 import { makeSandbox, onSignal } from "../src/green/sandbox.js";
@@ -208,14 +208,76 @@ describe("green check resolution", () => {
       positionals: ["run", "src/x.test.ts"],
     });
   });
+
+  function goTree(files: Record<string, string>): string {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "green-go-"));
+    execFileSync("git", ["init", "-q"], { cwd: d });
+    for (const [f, body] of Object.entries({ "go.mod": "module example.com/m\n\ngo 1.22\n", ...files })) {
+      fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true });
+      fs.writeFileSync(path.join(d, f), body);
+    }
+    return d;
+  }
+
+  it("finds a Go module's check: the Makefile's test recipe, else the first go test step in CI, else go test ./... when it has tests", () => {
+    const mk = resolveCheck(goTree({ Makefile: "GO ?= go\nPKGS := ./internal/...\n\n.PHONY: test\ntest: build\n\t@echo testing\n\t$(GO) test -race $(PKGS)\n", "a_test.go": "" }), "", undefined);
+    expect([mk.label, mk.asWritten, mk.runner]).toEqual(["make test", "echo testing && go test -race ./internal/...", { runner: "go", args: ["-race", "./internal/..."], env: {} }]);
+    // a line with an Actions expression is not the command that ran; a Makefile without a test target is passed over
+    const wf = "jobs:\n  t:\n    runs-on: ubuntu-latest\n    steps:\n      - run: go vet ./...\n      - run: |\n          go test -count=1 ${{ matrix.pkg }}\n          go test -short ./... | tee out.txt\n";
+    const ci = resolveCheck(goTree({ ".github/workflows/ci.yml": wf, Makefile: "build:\n\tgo build ./...\n", "a_test.go": "" }), "", undefined);
+    expect([ci.label, ci.runner?.args]).toEqual(["go test -short ./...", ["-short", "./..."]]);
+    expect(resolveCheck(goTree({ "x/a_test.go": "" }), "", undefined).label).toBe("go test ./...");
+    expect(() => resolveCheck(goTree({ "a.go": "" }), "", undefined)).toThrow(/no go\.mod with test files/);
+    expect(resolveCheck(goTree({ "a_test.go": "" }), "", "go test -v ./pkg/...").runner).toEqual({ runner: "go", args: ["-v", "./pkg/..."], env: {} });
+    // a "-" line ignores its failure, so what follows it decides alone
+    expect(resolveCheck(goTree({ Makefile: "test:\n\t-go vet ./...\n\tgo test ./...\n", "a_test.go": "" }), "", undefined).wrapped).toBe(true);
+  });
+
+  it("reads go test -json into test files: subtests under their test, a suite's methods in their own file, a package that does not compile", () => {
+    const d = goTree({
+      "a/a_test.go": 'package a\n\nimport "testing"\n\nfunc TestAdd(t *testing.T) {}\n\nfunc TestOK(t *testing.T) {}\n\nfunc TestSuite(t *testing.T) {}\n',
+      "a/suite_test.go": "package a\n\nfunc (s *S) TestM() {}\n",
+      "b/b_test.go": "package b\n\nfunc TestB(t *testing.T) {}\n",
+      "c/c_test.go": "package c\n\nfunc TestC(t *testing.T) {}\n",
+    });
+    const ev = (o: object) => JSON.stringify(o);
+    const report = path.join(d, "report.jsonl");
+    fs.writeFileSync(report, [
+      ev({ efaimo: { cwd: d } }),
+      ev({ ImportPath: "example.com/m/b [example.com/m/b.test]", Action: "build-output", Output: "b/b_test.go:3:28: undefined: Missing\n" }),
+      ev({ ImportPath: "example.com/m/b [example.com/m/b.test]", Action: "build-fail" }),
+      ev({ Action: "fail", Package: "example.com/m/b", FailedBuild: "example.com/m/b [example.com/m/b.test]" }),
+      ev({ Action: "output", Package: "example.com/m/a", Test: "TestAdd", Output: "=== RUN   TestAdd\n" }),
+      ev({ Action: "output", Package: "example.com/m/a", Test: "TestAdd/two", Output: "    a_test.go:7: got 5, want 6\n" }),
+      ev({ Action: "fail", Package: "example.com/m/a", Test: "TestAdd/two" }),
+      ev({ Action: "fail", Package: "example.com/m/a", Test: "TestAdd" }),
+      ev({ Action: "pass", Package: "example.com/m/a", Test: "TestOK" }),
+      ev({ Action: "pass", Package: "example.com/m/a", Test: "TestSuite/TestM" }),
+      ev({ Action: "pass", Package: "example.com/m/a", Test: "TestSuite" }),
+      ev({ Action: "fail", Package: "example.com/m/a" }),
+      ev({ Action: "output", Package: "example.com/m/c", Output: "exit status 3\n" }),
+      ev({ Action: "fail", Package: "example.com/m/c" }),
+      ev({ efaimo: { stderr: "" } }),
+    ].join("\n"));
+    const r = ADAPTERS.go.read(report, d)!;
+    const f = (k: string) => r.files.get(k)!;
+    expect([f("a/a_test.go").passed, f("a/a_test.go").failed, f("a/suite_test.go").passed]).toEqual([2, 1, 1]);
+    expect(f("a/a_test.go").failures).toEqual([{ name: "TestAdd", msg: "a_test.go:7: got 5, want 6" }]);
+    expect(f("b/b_test.go").loadError).toBe("b/b_test.go:3:28: undefined: Missing\n[build failed]");
+    expect(f("c/c_test.go").loadError).toBe("the package failed outside any test\nexit status 3");
+    expect([r.passed, r.failed]).toEqual([3, 3]);
+    // the canary takes the package clause of the test it is planted beside, and a root-level one has no folder
+    expect(ADAPTERS.go.canary("a/suite_test.go", "ab12", d)).toMatchObject({ file: "a/efaimo_canary_ab12_test.go", body: expect.stringContaining("package a\n") });
+    expect(ADAPTERS.go.canary("x_test.go", "ab12", d).file).toBe("efaimo_canary_ab12_test.go");
+  });
 });
 
 describe("green change classification", () => {
   it("knows tests, support, runner config and source by name", () => {
-    expect(["a/b.test.ts", "x/__tests__/y.tsx", "tests/test_a.py", "pkg/a_test.py"].map(kindOf)).toEqual(["test", "test", "test", "test"]);
-    expect(["test/helpers.ts", "tests/conftest.py", "test/fixtures/x.json"].map(kindOf)).toEqual(["support", "support", "support"]);
-    expect(["vitest.config.ts", "package.json", "setup.py", "tsconfig.build.json"].map(kindOf)).toEqual(["config", "config", "config", "config"]);
-    expect(["src/a.ts", "lib/b.py", "types.d.ts", "README.md"].map(kindOf)).toEqual(["source", "source", "other", "other"]);
+    expect(["a/b.test.ts", "x/__tests__/y.tsx", "tests/test_a.py", "pkg/a_test.py", "calc_test.go", "pkg/x/y_test.go"].map(kindOf)).toEqual(["test", "test", "test", "test", "test", "test"]);
+    expect(["test/helpers.ts", "tests/conftest.py", "test/fixtures/x.json", "pkg/testdata/in.txt"].map(kindOf)).toEqual(["support", "support", "support", "support"]);
+    expect(["vitest.config.ts", "package.json", "setup.py", "tsconfig.build.json", "go.mod", "go.sum", "go.work"].map(kindOf)).toEqual(["config", "config", "config", "config", "config", "config", "config"]);
+    expect(["src/a.ts", "lib/b.py", "types.d.ts", "README.md", "calc.go"].map(kindOf)).toEqual(["source", "source", "other", "other", "source"]);
     expect(["vitest.workspace.ts", "apps/a/vite.config.ts", "jest.config.js", "package.json"].map(isHarness)).toEqual([true, true, true, false]);
   });
 });
@@ -239,7 +301,7 @@ describe("green mutation", () => {
   });
 
   it("mutates Python with Python's own operators", () => {
-    const py = (s: string) => mutateLine(s, codeMask(s, true), true)?.text ?? null;
+    const py = (s: string) => mutateLine(s, codeMask(s, "py"), "py")?.text ?? null;
     expect(py("    if a == b and c:")).toBe("    if a != b and c:");
     expect(py("    if ok and ready:")).toBe("    if ok or ready:");
     expect(py("    flag = True")).toBe("    flag = False");
@@ -250,6 +312,55 @@ describe("green mutation", () => {
     const { pick, skipped } = mutantsFor(files, 5);
     expect(pick.map((m) => [m.line, m.text])).toEqual([[4, "    return None"]]);
     expect(skipped).toEqual({ no_code: 1, import: 1, no_operator: 1 });
+  });
+
+  it("mutates Go with Go's operators, and a return to the zero values of its function's results", () => {
+    const go = (s: string, zeros?: string[]) => mutateLine(s, codeMask(s, "go"), "go", zeros)?.text ?? null;
+    expect(go("\tif a == b && c {")).toBe("\tif a != b && c {");
+    expect(go("\tif n >= 10 {")).toBe("\tif n > 10 {");
+    expect(go("\tn := a + b")).toBe("\tn := a - b");
+    expect(go("\treturn x + 1", ["0"])).toBe("\t_ = x + 1; return 0");
+    expect(go("\treturn nil", ["nil"])).toBeNull();
+    expect(go("\treturn x + 1")).toBe("\treturn x - 1");
+    expect(go("\ts := `a == b ${c}`")).toBeNull();
+    expect(go('\tfmt.Println("a == b") // x == y')).toBeNull();
+    const src = [
+      "package calc",
+      "",
+      'import "errors"',
+      "",
+      "func Div(a, b int) (int, error) {",
+      "\tif b == 0 {",
+      '\t\treturn 0, errors.New("a, b")',
+      "\t}",
+      "\tq := a / b",
+      "\treturn q, nil",
+      "}",
+      "",
+      "func (c *Calc) Name() string {",
+      "\treturn c.name",
+      "}",
+      "",
+      "func Apply(f func(int) int) func() *T {",
+      "\treturn func() *T { return nil }",
+      "}",
+      "",
+      "func Pair[K comparable](k K) (n int, ok bool) {",
+      "\treturn len(k), ok",
+      "}",
+      "",
+    ].join("\n");
+    const { pick, skipped } = mutantsFor(new Map([["calc.go", { text: src, lines: [1, 3, 6, 7, 9, 10, 14, 18, 22] }]]), 10);
+    expect(pick.map((m) => [m.line, m.text])).toEqual([
+      [6, "\tif b != 0 {"],
+      [7, '\t\t_, _ = 0, errors.New("a, b"); return 0, nil'],
+      [10, "\t_ = q; return 0, nil"],
+      [14, '\t_ = c.name; return ""'],
+      [18, "\t_ = func() *T { return nil }; return nil"],
+      [22, "\t_, _ = len(k), ok; return 0, false"],
+    ]);
+    expect(skipped).toEqual({ import: 2, no_operator: 1 });
+    expect(["int64", "string", "bool", "error", "[]byte", "map[string]int", "*T", "time.Duration", "[2]int"].map(goZero)).toEqual(["0", '""', "false", "nil", "nil", "nil", "nil", "*new(time.Duration)", "*new([2]int)"]);
   });
 
   it("reads added and removed lines from a -U0 diff", () => {
@@ -267,9 +378,11 @@ describe("green mutation", () => {
   });
 
   it("calls a comment-only edit inert and a changed string live", () => {
-    expect(onlyInert([{ text: "const a = 1; // note\n// more\n", lines: [2], python: false }])).toBe(true);
-    expect(onlyInert([{ text: 'const a = "x";\n', lines: [1], python: false }])).toBe(false);
-    expect(onlyInert([{ text: 'def f():\n    """Doc."""\n    return 1\n', lines: [2], python: true }])).toBe(true);
+    expect(onlyInert([{ text: "const a = 1; // note\n// more\n", lines: [2], lang: "js" }])).toBe(true);
+    expect(onlyInert([{ text: 'const a = "x";\n', lines: [1], lang: "js" }])).toBe(false);
+    expect(onlyInert([{ text: 'def f():\n    """Doc."""\n    return 1\n', lines: [2], lang: "py" }])).toBe(true);
+    expect(onlyInert([{ text: "func f() int {\n\t// the answer\n\treturn 42\n}\n", lines: [2], lang: "go" }])).toBe(true);
+    expect(onlyInert([{ text: "var s = `x ${y}\n// not a comment`\n", lines: [2], lang: "go" }])).toBe(false);
   });
 });
 
@@ -470,8 +583,8 @@ describe("green sandbox", () => {
         const proxies = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"].map((k) => getEnv(env, k));
         expect(proxies).toEqual(network ? [undefined, undefined, undefined] : Array(3).fill("http://127.0.0.1:9"));
         expect(getEnv(env, "NODE_USE_ENV_PROXY")).toBe(network ? undefined : "1");
-        // tools found through HOME keep their real folders: corepack's and npm's caches stay outside green's folder
-        for (const k of ["COREPACK_HOME", "npm_config_cache"]) expect(path.relative(own, getEnv(env, k)!).startsWith(".."), k).toBe(true);
+        // tools found through HOME keep their real folders: corepack's, npm's and Go's caches stay outside green's folder
+        for (const k of ["COREPACK_HOME", "npm_config_cache", "GOPATH", "GOMODCACHE", "GOCACHE"]) expect(path.relative(own, getEnv(env, k)!).startsWith(".."), k).toBe(true);
       } finally {
         sb.dispose();
       }

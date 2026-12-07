@@ -87,6 +87,8 @@ const NO_RUN: Record<RunnerId, RegExp> = {
   vitest: /^(--version|-v|--help|-h)$/,
   pytest: /^(--version|-V|--help|-h|--collect-only|--co|--fixtures|--markers)$/,
   node: /^(--version|-v|--help|-h)$/,
+  // -c compiles the test binary and -list names the tests; neither runs one
+  go: /^--?(c|list|h|help)(=.*)?$/,
 };
 
 /**

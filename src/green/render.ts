@@ -66,7 +66,7 @@ export class PrettyUi implements GreenUi {
     this.write(this.bold("efaimo green") + this.dim(" · Green Levels v0") + "\n");
     this.field("change", `${short(c.base)}..${head}`, what);
     if (r.check) {
-      const runner = r.check.runner ? `${r.check.runner === "node" ? "node --test" : r.check.runner} ${r.check.version ?? ""}`.trim() : "";
+      const runner = r.check.runner ? `${r.check.runner === "node" ? "node --test" : r.check.runner === "go" ? "go test" : r.check.runner} ${r.check.version ?? ""}`.trim() : "";
       this.field("check", r.check.label, [r.check.asWritten !== r.check.label ? r.check.asWritten : "", runner].filter(Boolean).join(" · "));
       const h = r.hints?.found ?? [];
       if (h.length) this.field("", `${plural(h.length, "place")} that can hide a failure`, `${h[0]!.kind} at ${hintAt(h[0]!)}`);

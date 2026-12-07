@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
+import { parse as parseYaml } from "yaml";
+import { git } from "./change.js";
 import { GreenError } from "./proc.js";
 
-export type RunnerId = "vitest" | "jest" | "node" | "pytest";
+export type RunnerId = "vitest" | "jest" | "node" | "pytest" | "go";
 
 export interface RunnerStep {
   runner: RunnerId;
@@ -136,6 +138,7 @@ export function detectRunner(ws: string[]): RunnerStep | null {
   if (bin === "jest") return { runner: "jest", args: rest, env };
   if (bin === "node" && rest.includes("--test")) return { runner: "node", args: rest, env };
   if (bin === "pytest" || bin === "py.test") return { runner: "pytest", args: rest, env };
+  if (bin === "go" && rest[0] === "test") return { runner: "go", args: rest.slice(1), env };
   if (/^(python[0-9.]*|py)$/.test(bin)) {
     const m = rest.indexOf("-m");
     if (m >= 0 && rest[m + 1] === "pytest") return { runner: "pytest", args: rest.slice(m + 2), env, exe: cmd };
@@ -341,14 +344,97 @@ const PYTEST_CONFIG: Array<[string, RegExp]> = [
   ["tox.ini", /\[pytest\]/],
 ];
 
-/** Finds the check for a directory of the judged tree: --cmd, else the package's test script, else pytest. */
+/** A check whose text is a command line, found somewhere other than package.json (a Makefile recipe, a CI step, a default). */
+function commandCheck(root: string, dir: string, pm: Check["pm"], label: string, text: string): Check | null {
+  const trail: ScriptRef[] = [];
+  const check = fromSegs(expand(text, root, dir, 0, new Set(), trail), { label, script: text, dir, pm }, trail);
+  return check.runner ? check : null;
+}
+
+/**
+ * The recipe of a Makefile's `test` target, one line per command, with the Makefile's own simple variables put in.
+ * shortcut: prerequisites, make functions and target-specific variables are not read, so a recipe that needs one is
+ * left for the next source (a CI step, then `go test ./...`); read them when such a Makefile shows up
+ */
+export function makeTest(text: string): string | null {
+  const src = text.replace(/\\\r?\n/g, " ");
+  const vars = new Map<string, string>();
+  for (const m of src.matchAll(/^([A-Za-z_][\w.]*)\s*(?::{1,3}=|\?=|=)\s*(.*)$/gm)) if (!vars.has(m[1]!)) vars.set(m[1]!, m[2]!.trim());
+  const block = /^test\s*:(?!=)[^\n]*\n((?:\t[^\n]*(?:\n|$))*)/m.exec(src)?.[1];
+  if (!block) return null;
+  const put = (s: string, depth = 0): string => (depth > 5 ? s : s.replace(/\$[({]([A-Za-z_][\w.]*)[)}]/g, (all, k: string) => (vars.has(k) ? put(vars.get(k)!, depth + 1) : all)));
+  const lines = block
+    .split("\n")
+    .map((l) => ({ ignore: /^\t[@+\s]*-/.test(l), text: put(l.replace(/^\t[@+\-\s]*/, "").trim()).replace(/\$\$/g, "$") }))
+    .filter((l) => l.text && !l.text.startsWith("#"));
+  if (!lines.length || lines.some((l) => /\$[({]/.test(l.text))) return null;
+  // make stops at the first command that fails, as && does, unless the line starts with "-", which ignores its failure
+  return lines.map((l, i) => l.text + (i < lines.length - 1 ? (l.ignore ? " ; " : " && ") : "")).join("");
+}
+
+/** The first `go test` in a workflow step that runs in `dir`, as the step writes it; null when none does. */
+function ciGoTest(root: string, dir: string): string | null {
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(path.join(root, ".github", "workflows")).filter((f) => /\.ya?ml$/.test(f)).sort();
+  } catch {
+    return null;
+  }
+  const norm = (d: unknown) => (typeof d === "string" ? path.posix.normalize(d.replace(/\\/g, "/")).replace(/^\.\/?|\/$/g, "") : "");
+  for (const f of files) {
+    let doc: Record<string, unknown> | null;
+    try {
+      doc = parseYaml(fs.readFileSync(path.join(root, ".github", "workflows", f), "utf8")) as Record<string, unknown> | null;
+    } catch {
+      continue;
+    }
+    const jobs = doc?.jobs;
+    if (!jobs || typeof jobs !== "object") continue;
+    const wfDir = (doc?.defaults as { run?: { "working-directory"?: unknown } } | undefined)?.run?.["working-directory"];
+    for (const job of Object.values(jobs as Record<string, { steps?: unknown; defaults?: { run?: { "working-directory"?: unknown } } }>)) {
+      for (const step of Array.isArray(job?.steps) ? (job.steps as Array<Record<string, unknown>>) : []) {
+        if (typeof step?.run !== "string") continue;
+        if (norm(step["working-directory"] ?? job.defaults?.run?.["working-directory"] ?? wfDir) !== dir) continue;
+        for (const line of step.run.replace(/\\\r?\n/g, " ").split("\n")) {
+          // an expression (`${{ matrix.pkg }}`) is filled in by Actions, so the line is not the command that ran
+          const seg = splitScript(line).find((s) => !/\$\{\{/.test(s.text) && detectRunner(words(s.text))?.runner === "go");
+          if (seg) return seg.text;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/** A Go module's check: the Makefile's `test` recipe, else the first `go test` step in CI, else `go test ./...` when the module has test files. */
+function goCheck(root: string, dir: string, pm: Check["pm"]): Check | null {
+  if (!fs.existsSync(path.join(root, dir, "go.mod"))) return null;
+  for (const name of ["GNUmakefile", "makefile", "Makefile"]) {
+    let text: string;
+    try {
+      text = fs.readFileSync(path.join(root, dir, name), "utf8");
+    } catch {
+      continue;
+    }
+    const recipe = makeTest(text);
+    const check = recipe ? commandCheck(root, dir, pm, "make test", recipe) : null;
+    if (check?.runner?.runner === "go") return check;
+    break;
+  }
+  const ci = ciGoTest(root, dir);
+  if (ci) return commandCheck(root, dir, pm, ci, ci);
+  const tests = git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", dir ? `${dir}/*_test.go` : "*_test.go"]);
+  return tests ? commandCheck(root, dir, pm, "go test ./...", "go test ./...") : null;
+}
+
+/** Finds the check for a directory of the judged tree: --cmd, else the package's test script, else pytest, else go test. */
 export function resolveCheck(root: string, rel: string, cmd: string | undefined): Check {
   const pm = pmOf(root);
-  // the package that owns `rel`: the nearest directory at or above it with a package.json, or rel itself
+  // the package that owns `rel`: the nearest directory at or above it with a package.json, a pytest config or a go.mod, or rel itself
   let dir = rel;
   for (let d = rel; ; d = path.posix.dirname(d)) {
     const here = d === "." ? "" : d;
-    if (readPkg(path.join(root, here)) || PYTEST_CONFIG.some(([f]) => fs.existsSync(path.join(root, here, f)))) {
+    if (readPkg(path.join(root, here)) || [...PYTEST_CONFIG.map(([f]) => f), "go.mod"].some((f) => fs.existsSync(path.join(root, here, f)))) {
       dir = here;
       break;
     }
@@ -377,5 +463,7 @@ export function resolveCheck(root: string, rel: string, cmd: string | undefined)
     const runner: RunnerStep = { runner: "pytest", args: [], env: {} };
     return { label: "pytest", script: "pytest", dir, runnerDir: dir, steps: [{ kind: "runner", step: runner, dir }], runner, wrapped: false, asWritten: "pytest", pm, scripts: [] };
   }
-  throw new GreenError(`no test check found in ${dir || "the repository root"}: no test script in package.json and no pytest configuration. Pass --cmd "<the command CI runs>"`);
+  const go = goCheck(root, dir, pm);
+  if (go) return go;
+  throw new GreenError(`no test check found in ${dir || "the repository root"}: no test script in package.json, no pytest configuration and no go.mod with test files. Pass --cmd "<the command CI runs>"`);
 }

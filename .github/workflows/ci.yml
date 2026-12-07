@@ -34,6 +34,12 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: pnpm
+      # The green zoo's go test cases skip without go; this puts one version on PATH in every
+      # cell, so the Go runner is judged on Windows as well as Linux. No go.sum here, so no cache.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          cache: false
       - run: pnpm install --frozen-lockfile
       # Nothing in this repo would have said a word about a published advisory.
       # Two were live on 2026-08-02, both in the half of the MCP SDK's tree this
@@ -84,7 +90,7 @@ jobs:
           exit 1
 
   # The green zoo's jest, StrykerJS and pytest cases skip where their runner is
-  # missing, and build-test installs none of them. This job installs all three,
+  # missing, and build-test installs none of them (it installs only go). This job installs all three,
   # so they are judged on Linux on every push. Online: jest and StrykerJS come
   # from the npm registry. scripts/preflight.mjs runs build-test only and says so.
   green-runners:
@@ -102,10 +108,14 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install pytest==9.1.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          cache: false
       # jest is not a dependency of this repository; the zoo reads it from GREEN_ZOO_JEST
       - run: npm install --prefix "$RUNNER_TEMP/jest" --no-audit --no-fund jest@30.5.2
       - run: pnpm install --frozen-lockfile
-      - name: green zoo with jest, StrykerJS and pytest
+      - name: green zoo with jest, StrykerJS, pytest and go
         env:
           GREEN_ZOO_JEST: ${{ runner.temp }}/jest/node_modules/jest
           EFAIMO_GREEN_STRYKER: "1"

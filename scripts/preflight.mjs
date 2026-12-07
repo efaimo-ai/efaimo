@@ -56,6 +56,7 @@ const DECLARED_SKIPS = new Map([
   ["actions/checkout", "CI fetches the repository; locally the working tree is already the thing under test."],
   ["pnpm/action-setup", "CI installs pnpm; the local version is asserted below instead."],
   ["actions/setup-node", "CI installs Node; the local version is reported below. A matrix of two Node versions on two operating systems cannot be reproduced on one machine, so this script is evidence about one cell of four."],
+  ["actions/setup-go", "CI installs Go so the green zoo's go test cases run in every cell; locally they run when go is on PATH and vitest reports them as skipped when it is not."],
   ["./", "The composite Action runs the PUBLISHED package through npx, not this checkout. It tests action.yml against npm, which no run of the local tree can stand in for. If action.yml changed, only CI can tell you."],
 ]);
 

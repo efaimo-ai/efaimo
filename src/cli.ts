@@ -780,7 +780,7 @@ program
   .argument("[dir]", "the repository, or a package inside it", ".")
   .option("--base <ref>", "judge the change since this commit (default: the merge base with the default branch; else HEAD when the tree has uncommitted changes; else HEAD^)")
   .option("--head <ref>", "judge this commit instead of the working tree")
-  .option("--cmd <command>", "the test check, as CI runs it (default: the package's test script, or pytest)")
+  .option("--cmd <command>", "the test check, as CI runs it (default: the package's test script, else pytest, else for a Go module its make test recipe, the go test step in CI, or go test ./...)")
   .option("--budget <seconds>", "time budget for every probe together", "300")
   .option("--mutants <n>", "most mutants to try on changed lines", "10")
   .option("--mutation-report <file>", "use the mutants in a mutation-testing-report-schema JSON made elsewhere (StrykerJS, Stryker.NET, Stryker4s) before green's own")

@@ -190,6 +190,14 @@ function isolatedEnv(dir: string, network: boolean): NodeJS.ProcessEnv {
   for (const [k, d] of [["VOLTA_HOME", ".volta"], ["ASDF_DATA_DIR", ".asdf"]] as const) {
     if (!parent(k) && fs.existsSync(path.join(home, d))) set(k, path.join(home, d));
   }
+  // Go's defaults, from HOME and the user cache folder: the module cache a check's dependencies were downloaded to, and
+  // the build cache (content-addressed, so a mutant's build never stands in for the real one's)
+  // shortcut: values set with `go env -w` live in the config folder moved above and are not read; run `go env` when a check needs one
+  const gopath = parent("GOPATH") ?? path.join(home, "go");
+  set("GOPATH", gopath);
+  set("GOMODCACHE", parent("GOMODCACHE") ?? path.join(gopath.split(path.delimiter)[0]!, "pkg", "mod"));
+  const userCache = process.platform === "win32" ? (parent("LOCALAPPDATA") ?? path.join(home, "AppData", "Local")) : process.platform === "darwin" ? path.join(home, "Library", "Caches") : (parent("XDG_CACHE_HOME") ?? path.join(home, ".cache"));
+  set("GOCACHE", parent("GOCACHE") ?? path.join(userCache, "go-build"));
   if (!network) {
     // a closed local port as the proxy: clients that honor these variables (Node with NODE_USE_ENV_PROXY, Python,
     // most tools) cannot go out. Raw sockets and DNS are not blocked; this is not a firewall.

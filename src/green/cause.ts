@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Check } from "./check.js";
 import type { Proc } from "./proc.js";
 import { keyLine } from "./hints.js";
+import { GO_VALUE, goTests, splitArgs } from "./runners.js";
 
 export interface Cause {
   /** one line for the step list: what was read, and what it says */
@@ -207,7 +208,22 @@ function readdir(abs: string): string[] {
   }
 }
 
-type Ask = (args: string[], cwd: string) => Promise<Proc>;
+/** Runs node (or `cmd`) with `args` in `cwd`, in the sandbox's environment. */
+type Ask = (args: string[], cwd: string, cmd?: string) => Promise<Proc>;
+
+/** Whether a `go test` package pattern, relative to the module's folder or under its module path, names the package folder `pkg` ("" for the module's own). Unsure is yes. */
+export function goMatches(pattern: string, pkg: string, module: string | null): boolean {
+  let p = pattern.replace(/\\/g, "/");
+  if (module && (p === module || p.startsWith(module + "/"))) p = "./" + p.slice(module.length + 1);
+  else if (!p.startsWith(".")) return true;
+  p = path.posix.normalize(p).replace(/^\.$/, "").replace(/^\.\//, "");
+  if (p === "..." || p === "") return p === "..." || pkg === "";
+  if (p.endsWith("/...")) {
+    const prefix = p.slice(0, -4);
+    return prefix === "." || pkg === prefix || pkg.startsWith(prefix + "/");
+  }
+  return p.includes("...") || p === pkg;
+}
 
 /** The nearest file matching `re` above `from`, stopping below `stop`; within a folder, the earlier pattern in `re` wins. */
 function nearest(root: string, from: string, stop: string, re: RegExp, prefer: RegExp[] = []): string | null {
@@ -306,6 +322,52 @@ export async function explainMissing(
       }
       break;
     }
+  } else if (runner === "go") {
+    const args = check.runner!.args;
+    const cut = args.findIndex((a) => a === "-args" || a === "--args");
+    const { flags, positionals } = splitArgs(cut < 0 ? args : args.slice(0, cut), GO_VALUE);
+    const pats = positionals.length ? positionals : ["."];
+    const module = /^module\s+"?([^\s"]+)/m.exec(readOr(at("go.mod")))?.[1] ?? null;
+    // the build tags decide which files a package has, so the listing gets the check's
+    const tags = flags.flatMap((f, i) => (/^--?tags=/.test(f) ? [f] : /^--?tags$/.test(f) && flags[i + 1] ? [f, flags[i + 1]!] : []));
+    const reasons: Array<[string, string]> = [];
+    const rel = (pkg: string) => (pkg ? `./${pkg}` : ".");
+    const listed = new Map<string, Set<string> | null>();
+    for (const f of missing) {
+      const own = nearest(root, f, dir || ".", /^go\.mod$/);
+      if (own) {
+        reasons.push([f, `in the module ${path.posix.dirname(own)} (${own} is its own go.mod), which ${check.label} never enters`]);
+        continue;
+      }
+      const pkg = path.posix.dirname(path.posix.relative(dir, f)).replace(/^\.$/, "");
+      if (!pats.some((p) => goMatches(p, pkg, module))) {
+        reasons.push([f, `in ${rel(pkg)}, a package none of ${pats.join(" ")} names`]);
+        continue;
+      }
+      const skip = pkg.split("/").find((s) => s === "testdata" || s === "vendor" || /^[._]/.test(s));
+      if (skip && pats.every((p) => p === "./..." || p.endsWith("/..."))) {
+        reasons.push([f, `under ${skip}, a folder go test skips when it expands ...`]);
+        continue;
+      }
+      // go itself lists the tests the package has with the check's tags; the file's tests missing there were left out
+      if (!listed.has(pkg)) {
+        const p = await ask(["test", "-list", ".", ...tags, rel(pkg)], path.join(root, dir), "go");
+        listed.set(pkg, p.code === 0 ? new Set(p.out.split("\n").map((l) => l.trim())) : null);
+      }
+      const names = listed.get(pkg);
+      const text = readOr(path.join(root, f));
+      const decl = goTests(text).tops;
+      if (!names || !decl.length || decl.some((n) => names.has(n))) continue;
+      const tag = /^\/\/go:build\s+(.+)$/m.exec(text)?.[1]?.trim();
+      reasons.push([f, `left out of ${rel(pkg)} by go test -list .${tag ? `, by its build constraint //go:build ${tag}` : ""}`]);
+      via = "runner";
+    }
+    if (listed.size) {
+      const sets = [...listed.values()];
+      const n = sets.reduce((k, s) => k + [...(s ?? [])].filter((x) => /^(Test|Example|Fuzz)/.test(x)).length, 0);
+      step = { what: `go test -list . ${[...listed.keys()].map(rel).join(" ")}`, result: sets.every(Boolean) ? `${plural(n, "test")} listed` : "go could not list them" };
+    }
+    notes.push(...grouped(reasons));
   } else if (runner === "node" || runner === "jest") {
     const positionals = check.runner!.args.filter((a) => !a.startsWith("-") && a !== "--test");
     if (positionals.length) {

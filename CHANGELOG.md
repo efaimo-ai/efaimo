@@ -4,6 +4,34 @@ All notable changes to efaimo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `efaimo green` judges Go: `go test`, read from its `-json` report. In a
+  Go module with no package.json test script and no pytest configuration,
+  the check is the Makefile's `test` recipe, else the first `go test` step
+  in `.github/workflows`, else `go test ./...` when the module has test
+  files. A changed `_test.go` file counts as run when a test it declares
+  ran (a suite's methods count for the file that declares them). The canary
+  is a failing `Test` in the changed test's package, reverse-apply and
+  mutants run the changed files' packages with `-run` built from the tests
+  they declare, and green's own mutator has Go operators: comparisons,
+  `&&` and `||`, `true` and `false`, `+` and `-`, integers, and a return of
+  the function's zero values. Go lines take no tripwire yet, so a Go change
+  never gets H3. When a changed test file never ran, the cause names the
+  nested module it is in, the package patterns it is outside, or asks
+  `go test -list .` and names the build constraint that left it out.
+- The sandbox points `GOPATH`, `GOMODCACHE` and `GOCACHE` at their real
+  folders, so a Go check finds the modules it downloaded with the network
+  off.
+
+### Fixed
+
+- `efaimo green`: a canary planted beside a test file at the repository
+  root was read as never collected, because its path kept a leading `./`
+  that the runner's report does not have.
+
 ## [0.7.1] - 2026-12-08
 
 ### Fixed

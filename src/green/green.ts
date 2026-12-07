@@ -7,7 +7,7 @@ import { VERSION } from "../version.js";
 import { resolveCheck, type Check, type RunnerStep } from "./check.js";
 import { explainMissing, type Cause } from "./cause.js";
 import { deafCause, deafHints, type Hints } from "./hints.js";
-import { diffLines, liveLines, mutantsFor, onlyInert } from "./mutate.js";
+import { diffLines, langOf, liveLines, mutantsFor, onlyInert } from "./mutate.js";
 import { findStryker, loadReport, onChangedLines, parseReport, runStryker, strykerRanges, type Proposed, type Reported } from "./engine.js";
 import { GreenError, runProc, type Proc } from "./proc.js";
 import { ADAPTERS, type Adapter, type FileResult, type RunReport } from "./runners.js";
@@ -108,11 +108,13 @@ const BUILT_IN = { name: "built-in", version: null, inferred: false };
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const secs = (ms: number) => (ms / 1000).toFixed(1) + "s";
 
-// What an error looks like, by runner output. From the probe harness, where these classified 337 runs.
-const LOAD_STRICT = /SyntaxError|ERR_MODULE_NOT_FOUND|Cannot find module|Cannot find package|does not provide an export named|Failed to load url|Failed to resolve import|Transform failed|ENOENT|ModuleNotFoundError|ImportError/;
+// What an error looks like, by runner output. From the probe harness, where these classified 337 runs. Go's: a package
+// that does not compile ([build failed], which the go adapter puts first), and t.Error or t.Fatal, which go test writes
+// as `file.go:12: message`.
+const LOAD_STRICT = /SyntaxError|ERR_MODULE_NOT_FOUND|Cannot find module|Cannot find package|does not provide an export named|Failed to load url|Failed to resolve import|Transform failed|ENOENT|ModuleNotFoundError|ImportError|\[(build|setup) failed\]/;
 const LOAD_SYMBOL = /is not a function|is not a constructor|ReferenceError|is not defined\b|NameError|AttributeError/;
 const MASKED = /Cannot find module|ERR_MODULE_NOT_FOUND|does not provide an export named|SyntaxError:/;
-const ASSERT = /AssertionError|ERR_ASSERTION|^E?\s*assert\b|expected .* to (be|equal|have|match|throw|contain|deeply)|Expected:|toBe|toEqual/i;
+const ASSERT = /AssertionError|ERR_ASSERTION|^E?\s*assert\b|expected .* to (be|equal|have|match|throw|contain|deeply)|Expected:|toBe|toEqual|^\s*[\w.-]+\.go:\d+: /i;
 
 function classify(rep: RunReport | null, p: { code: number | null; out: string; timedOut: boolean }): { cls: RevClass; first: string | null; strict: boolean } {
   if (p.timedOut) return { cls: "timeout", first: null, strict: false };
@@ -253,6 +255,16 @@ export function importedBy(root: string, tests: string[]): Set<string> {
     }
   };
   for (const t of tests) {
+    if (t.endsWith("_test.go")) {
+      // a Go test is compiled with every source file of its package: its own folder
+      const dir = path.posix.dirname(t);
+      try {
+        for (const f of fs.readdirSync(path.join(root, dir))) if (f.endsWith(".go") && !f.endsWith("_test.go")) out.add(path.posix.join(dir, f));
+      } catch {
+        /* the folder went away */
+      }
+      continue;
+    }
     let text: string;
     try {
       text = fs.readFileSync(path.join(root, t), "utf8");
@@ -303,15 +315,15 @@ function changedLines(change: Change, head: string | undefined, files: ChangedFi
   return d;
 }
 
-/** The nearest folder at or above `p` that holds a package.json, or "" for the root. */
+/** The nearest folder at or above `p` that holds a package.json or a go.mod, or "" for the root. */
 function pkgOf(root: string, p: string): string {
-  for (let d = path.posix.dirname(p); d !== "." && d !== "/"; d = path.posix.dirname(d)) if (fs.existsSync(path.join(root, d, "package.json"))) return d;
+  for (let d = path.posix.dirname(p); d !== "." && d !== "/"; d = path.posix.dirname(d)) if (["package.json", "go.mod"].some((f) => fs.existsSync(path.join(root, d, f)))) return d;
   return "";
 }
 
 function testCount(abs: string): number {
   try {
-    return (fs.readFileSync(abs, "utf8").match(/^\s*(it|test)(\.(each|concurrent|only)\b[^(]*)?\s*\(|^\s*(async\s+)?def\s+test_/gm) ?? []).length;
+    return (fs.readFileSync(abs, "utf8").match(/^\s*(it|test)(\.(each|concurrent|only)\b[^(]*)?\s*\(|^\s*(async\s+)?def\s+test_|^func\s+(Test|Example|Fuzz)(?!Main\s*\()(?![a-z])\w*\s*\(/gm) ?? []).length;
   } catch {
     return 0;
   }
@@ -465,8 +477,8 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     };
     const d = changedLines(change, o.head, srcs, (p) => text(headRef, p));
     bearable = !onlyInert([
-      ...[...d.added].map(([p, lines]) => ({ text: text(headRef, p) ?? "", lines, python: p.endsWith(".py") })),
-      ...[...d.removed].map(([p, lines]) => ({ text: text(change.base, p) ?? "", lines, python: p.endsWith(".py") })),
+      ...[...d.added].map(([p, lines]) => ({ text: text(headRef, p) ?? "", lines, lang: langOf(p) ?? "js" })),
+      ...[...d.removed].map(([p, lines]) => ({ text: text(change.base, p) ?? "", lines, lang: langOf(p) ?? "js" })),
     ]);
   }
   if (!bearable) {
@@ -506,7 +518,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     ui?.header(report);
     witnessed(report);
     if (!step || !adapter) {
-      report.gaps.push(`${check.label} runs \`${check.asWritten}\`, and green reads vitest, jest, node --test and pytest`);
+      report.gaps.push(`${check.label} runs \`${check.asWritten}\`, and green reads vitest, jest, node --test, pytest and go test`);
       return finish({ bearable: true, run: null, changedTests: tests.length, missing: [], canary: null, reverse: null, mutants: null }, null);
     }
     if (!version) {
@@ -571,7 +583,11 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     };
     const nearest = [...reachedFiles].sort((a, b) => score(b) - score(a) || (a < b ? -1 : 1))[0];
     if (!anyReached && nearest) spots.push({ folder: path.posix.dirname(nearest), sibling: nearest, control: true });
-    const planted = spots.map((s) => ({ ...s, ...adapter.canary(s.sibling, nonce, sb.root) }));
+    // normalized: beside a test at the root the canary is `./name`, and the report says `name`
+    const planted = spots.map((s) => {
+      const c = adapter.canary(s.sibling, nonce, sb.root);
+      return { ...s, ...c, file: path.posix.normalize(c.file) };
+    });
     ui?.step("canary", `${planted.length} planted${planted.length > 1 ? ", 1 per folder" : ""}`);
     const restore = j.swap(new Map(planted.map((p) => [p.file, Buffer.from(p.body)])));
     let can: Exec;
@@ -615,7 +631,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     // ---- cause: why changed test files are outside the run
     if (missing.length) {
       const bin = step.runner === "vitest" || step.runner === "jest" ? (adapter.invoke(step, j.cwd, sb.scratch, change.root).args[0] ?? null) : null;
-      const cause = await explainMissing(sb.root, check, missing, (args, cwd) => runProc(process.execPath, args, { cwd, env: sb.envAt(check.runnerDir), timeoutMs: Math.max(1000, Math.min(60_000, j.left())) }), bin);
+      const cause = await explainMissing(sb.root, check, missing, (args, cwd, cmd = process.execPath) => runProc(cmd, args, { cwd, env: sb.envAt(check.runnerDir), timeoutMs: Math.max(1000, Math.min(60_000, j.left())) }), bin);
       report.cause = cause;
       if (cause.step) {
         ui?.step("cause", cause.step.what);
@@ -691,8 +707,8 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
         return (f: string) => (imported.has(f) ? 0 : testPkgs.has(pkgOf(sb.root, f)) ? 1 : 2);
       };
       const { live, skipped } = liveLines(pool);
-      // StrykerJS takes the JavaScript and TypeScript lines; Python lines in the same change get green's own mutants only when StrykerJS's decide nothing (below)
-      const js = live.filter((l) => !l.python);
+      // StrykerJS takes the JavaScript and TypeScript lines; Python and Go lines in the same change get green's own mutants only when StrykerJS's decide nothing (below)
+      const js = live.filter((l) => l.lang === "js");
       if (!placed && js.length) {
         const dir = stryker?.config ? path.posix.dirname(stryker.config).replace(/^\.$/, "") : check.dir;
         const ranges = stryker ? strykerRanges(js, dir) : [];
@@ -792,7 +808,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
       // tripwire stays silent through a full run of the check that passes; no engine's coverage stands in for that.
       const m = evidence.mutants;
       if (!m?.killed && !m?.reached && m?.sane !== false && evidence.reverse?.cls !== "assert") {
-        // shortcut: Python lines take no tripwire yet, so a Python change never gets H3; give them one when a Python H3 case needs it
+        // shortcut: Python and Go lines take no tripwire yet, so a Python or Go change never gets H3; give them one when a Python or Go H3 case needs it (a Go tripwire also needs an import added to the file)
         const wires = [...pool]
           .filter(([f]) => trippable(f))
           .map(([file, { text }]) => ({ file, text, ...tripwireSpots(text, live.filter((l) => l.file === file).map((l) => l.line)) }));

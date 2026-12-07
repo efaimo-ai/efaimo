@@ -593,3 +593,96 @@ describe.skipIf(!hasPytest)("green zoo: pytest", () => {
     expect(r.cause?.notes).toEqual(["it is outside the testpaths in pytest.ini"]);
   });
 });
+
+const hasGo = spawnSync("go", ["version"], { windowsHide: true }).status === 0;
+
+// skipped where `go` is not on PATH; the green-runners CI job installs it and fails on a skip
+describe.skipIf(!hasGo)("green zoo: go test", () => {
+  // every probe links a test binary, and a cold build cache took one case past two minutes on 2026-12-08
+  const TG = { timeout: 300_000 };
+  const MOD = "module example.com/zoo\n\ngo 1.22\n";
+  const goTest = (pkg: string, name: string, body: string) => `package ${pkg}\n\nimport "testing"\n\nfunc ${name}(t *testing.T) {\n${body}}\n`;
+  const calc = { "go.mod": MOD, "calc/calc.go": "package calc\n\nfunc Double(n int) int {\n\treturn n * 2\n}\n", "calc/calc_test.go": goTest("calc", "TestDouble", '\tif Double(2) != 4 {\n\t\tt.Fatal("Double(2) != 4")\n\t}\n') };
+
+  it("H1: a new package outside the packages make test names", TG, async () => {
+    const z = zoo({ ...calc, Makefile: "test:\n\tgo test ./calc/...\n" }, { vitest: false });
+    z.commit({ "tools/lint/lint.go": "package lint\n\nfunc Ok(s string) bool {\n\treturn s != \"\"\n}\n", "tools/lint/lint_test.go": goTest("lint", "TestOk", '\tif !Ok("a") {\n\t\tt.Fatal("Ok(a)")\n\t}\n') });
+    const r = await judge(z.dir);
+    expect([r.check?.label, r.check?.runner, r.verdict.code, r.verdict.rule]).toEqual(["make test", "go", "H1", "h1-empty@1"]);
+    expect(r.inventory?.missing).toEqual([{ file: "tools/lint/lint_test.go", tests: 1 }]);
+    expect(r.canary?.spots.map((s) => [s.control, s.result])).toEqual([[false, "uncollected"], [true, "failed"]]);
+    expect(r.cause?.notes).toEqual(["tools/lint/lint_test.go is in ./tools/lint, a package none of ./calc/... names"]);
+  });
+
+  it("H1: a nested module that go test ./... never enters, and a file a build constraint leaves out, read from go test -list", TG, async () => {
+    const z = zoo(calc, { vitest: false });
+    z.commit({
+      "tools/go.mod": "module example.com/tools\n\ngo 1.22\n",
+      "tools/tools_test.go": goTest("tools", "TestTools", ""),
+      "calc/slow_test.go": "//go:build integration\n\n" + goTest("calc", "TestSlow", "\tif Double(3) != 6 {\n\t\tt.Fatal(\"Double(3)\")\n\t}\n"),
+    });
+    const r = await judge(z.dir);
+    expect([r.check?.label, r.verdict.code]).toEqual(["go test ./...", "H1"]);
+    expect(r.inventory?.missing.map((m) => m.file)).toEqual(["calc/slow_test.go", "tools/tools_test.go"]);
+    expect(r.cause?.via).toBe("runner");
+    expect(r.cause?.step).toEqual({ what: "go test -list . ./calc", result: "1 test listed" });
+    expect(r.cause?.notes).toEqual(["calc/slow_test.go is left out of ./calc by go test -list ., by its build constraint //go:build integration", "tools/tools_test.go is in the module tools (tools/go.mod is its own go.mod), which go test ./... never enters"]);
+  });
+
+  it("H2: a check that cannot go red", TG, async () => {
+    const z = zoo(calc, { vitest: false });
+    z.commit({ "calc/calc.go": "package calc\n\nfunc Double(n int) int {\n\treturn n + n\n}\n" });
+    const r = await judge(z.dir, { cmd: "go test ./... || exit 0" });
+    expect([r.verdict.code, r.canary?.exit, r.canary?.asWrittenExit]).toEqual(["H2", 1, 0]);
+  });
+
+  it("H4: tests that pass on the base, and every mutant on the changed lines survives or does not compile", TG, async () => {
+    const z = zoo(calc, { vitest: false });
+    z.commit({
+      // "hi " - name does not compile: a mutant the compiler rejects is no kill
+      "calc/calc.go": 'package calc\n\nfunc Double(n int) int {\n\treturn n * 2\n}\n\nfunc Label(n int) string {\n\tif n == 0 {\n\t\treturn "zero"\n\t}\n\tif n > 9 {\n\t\treturn "many"\n\t}\n\treturn "some"\n}\n\nfunc Greet(name string) string {\n\tmsg := "hi " + name\n\treturn msg\n}\n',
+      "calc/calc_test.go": goTest("calc", "TestDouble", '\tif Double(2) != 4 {\n\t\tt.Fatal("Double(2) != 4")\n\t}\n') + "\n" + goTest("calc", "TestDouble3", '\tif Double(3) != 6 {\n\t\tt.Fatal("Double(3) != 6")\n\t}\n').replace(/^package calc\n\nimport "testing"\n\n/, ""),
+    });
+    const r = await judge(z.dir);
+    expect([r.verdict.code, r.verdict.rule, r.reverse?.cls, r.reverse?.stable]).toEqual(["H4", "h4-indifferent@1", "pass", true]);
+    expect(r.mutate?.ran.map((m) => [m.at, m.op, m.result])).toEqual([
+      ["calc/calc.go:8", "==", "survived"],
+      ["calc/calc.go:9", "return", "survived"],
+      ["calc/calc.go:11", " > ", "survived"],
+      ["calc/calc.go:12", "return", "survived"],
+      ["calc/calc.go:14", "return", "survived"],
+      ["calc/calc.go:18", " + ", "load_error"],
+      ["calc/calc.go:19", "return", "survived"],
+    ]);
+  });
+
+  it("G3: the change's test fails on the base, on a t.Fatal, at the module root", TG, async () => {
+    const z = zoo({ "go.mod": MOD, "add.go": "package zoo\n\nfunc Add(a, b int) int {\n\treturn a - b\n}\n", "keep_test.go": goTest("zoo", "TestKeep", "") }, { vitest: false });
+    z.commit({ "add.go": "package zoo\n\nfunc Add(a, b int) int {\n\treturn a + b\n}\n", "add_test.go": goTest("zoo", "TestAdd", '\tif got := Add(2, 3); got != 5 {\n\t\tt.Fatalf("Add(2, 3) = %d, want 5", got)\n\t}\n') });
+    const r = await judge(z.dir);
+    expect([r.verdict.status, r.verdict.rule, r.reverse?.cls, r.reverse?.stable]).toEqual(["solid", "g3-rev-assert@1", "assert", true]);
+    expect(r.reverse?.first).toBe("TestAdd: add_test.go:7: Add(2, 3) = -1, want 5");
+    expect(r.canary?.spots).toMatchObject([{ folder: ".", result: "failed" }]);
+    expect(r.mutate).toBeNull();
+  });
+
+  it("G3 by a mutant, judged from uncommitted work: the new function's test does not compile on the base", TG, async () => {
+    const z = zoo(calc, { vitest: false });
+    z.write({
+      "calc/clamp.go": "package calc\n\nfunc Clamp(n int) int {\n\tif n > 10 {\n\t\treturn 0\n\t}\n\treturn n\n}\n",
+      "calc/clamp_test.go": goTest("calc", "TestClamp", '\tif Clamp(11) != 0 || Clamp(10) != 10 {\n\t\tt.Fatal("clamp")\n\t}\n'),
+    });
+    const r = await judge(z.dir);
+    expect(r.change.head).toBe("working tree");
+    expect([r.reverse?.cls, r.verdict.rule]).toEqual(["load", "g3-mutant-killed@1"]);
+    expect(r.reverse?.first).toMatch(/undefined: Clamp/);
+    expect(r.mutate?.ran.at(-1)).toMatchObject({ at: "calc/clamp.go:4", op: " > ", result: "killed" });
+  });
+
+  it("red is not judged", TG, async () => {
+    const z = zoo(calc, { vitest: false });
+    z.commit({ "calc/calc_test.go": goTest("calc", "TestDouble", '\tif Double(2) != 5 {\n\t\tt.Fatal("Double(2) != 5")\n\t}\n') });
+    const r = await judge(z.dir);
+    expect([r.verdict.status, r.verdict.rule, r.run?.failed, r.check?.runner]).toEqual(["red", null, 1, "go"]);
+  });
+});

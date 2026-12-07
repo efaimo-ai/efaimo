@@ -262,7 +262,8 @@ A verdict is **solid** (the check failed because of the change, on purpose),
 **hollow** (the changed tests never ran, the check cannot go red, no test
 reaches the changed lines, or nothing notices the change), or **unproven**. The rules, the evidence each verdict has
 to carry and the zoo are in [spec/green-levels](./spec/green-levels/README.md).
-It runs vitest, jest, pytest and `node --test`, exits 1 on a hollow green, and
+It runs vitest, jest, pytest and `node --test`, and in the repository (not yet
+in a published release) `go test`. It exits 1 on a hollow green, and
 writes the verdict as an in-toto predicate with `--predicate`. The same command
 is on npm under a short name of its own: `npx provegreen`.
 

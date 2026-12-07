@@ -35,23 +35,24 @@ export interface ChangedFile {
 }
 
 const CONFIG =
-  /^(package\.json|pnpm-workspace\.yaml|tsconfig(\..+)?\.json|pyproject\.toml|setup\.cfg|setup\.py|pytest\.ini|tox\.ini|conftest\.py|\.babelrc|.+\.config\.[cm]?[jt]s|vitest\.workspace\..+|jest\.config\..+)$/;
+  /^(package\.json|pnpm-workspace\.yaml|go\.(mod|sum|work|work\.sum)|tsconfig(\..+)?\.json|pyproject\.toml|setup\.cfg|setup\.py|pytest\.ini|tox\.ini|conftest\.py|\.babelrc|.+\.config\.[cm]?[jt]s|vitest\.workspace\..+|jest\.config\..+)$/;
 
-/** What a changed path is, by its name alone. Test files are what the four runners collect by default. */
+/** What a changed path is, by its name alone. Test files are what the five runners collect by default. */
 export function kindOf(p: string): Kind {
   const base = p.slice(p.lastIndexOf("/") + 1);
   if (
     /\.(test|spec)\.[cm]?[jt]sx?$/.test(base) ||
     /^test_.+\.py$/.test(base) ||
     /.+_test\.py$/.test(base) ||
+    /.+_test\.go$/.test(base) ||
     /(^|\/)__tests__\/.+\.[cm]?[jt]sx?$/.test(p)
   ) {
     return "test";
   }
-  if (base === "conftest.py" || /(^|\/)(test|tests|__tests__|__snapshots__|__mocks__|fixtures|__fixtures__)\//.test(p)) return "support";
+  if (base === "conftest.py" || /(^|\/)(test|tests|__tests__|__snapshots__|__mocks__|fixtures|__fixtures__|testdata)\//.test(p)) return "support";
   if (CONFIG.test(base)) return "config";
   if (/\.d\.[cm]?ts$/.test(base)) return "other";
-  if (/\.([cm]?[jt]sx?|py)$/.test(base)) return "source";
+  if (/\.([cm]?[jt]sx?|py|go)$/.test(base)) return "source";
   return "other";
 }
 

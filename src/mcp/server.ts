@@ -77,7 +77,7 @@ const greenInput = z.object({
   path: z.string().min(1).describe("The repository, or a package inside it, whose change is judged."),
   base: z.string().min(1).optional().describe("Judge the change since this commit. Default: the merge base with the default branch, else HEAD when the tree has uncommitted changes, else HEAD^."),
   head: z.string().min(1).optional().describe("Judge this commit instead of the working tree."),
-  cmd: z.string().min(1).optional().describe("The test check as CI runs it, run through a shell in the worktree. Default: the package's test script, or pytest."),
+  cmd: z.string().min(1).optional().describe("The test check as CI runs it, run through a shell in the worktree. Default: the package's test script, else pytest, else for a Go module its `make test` recipe, the `go test` step in CI, or `go test ./...`."),
   budget_seconds: z.number().int().min(10).max(1800).optional().describe("Time budget for every probe together. Default 300."),
 });
 

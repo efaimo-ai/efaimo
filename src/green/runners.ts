@@ -393,4 +393,232 @@ const pytest: Adapter = {
   },
 };
 
-export const ADAPTERS: Record<RunnerId, Adapter> = { vitest, jest, node, pytest };
+// go test -json writes test2json events to stdout. This runs go with its stdout going into the report, after a line
+// naming the folder go ran in (where import paths are placed in the tree) and before one with the tail of go's stderr.
+const GO_RUNNER = `import { spawn } from "node:child_process";
+import fs from "node:fs";
+const [report, ...args] = process.argv.slice(2);
+fs.writeFileSync(report, JSON.stringify({ efaimo: { cwd: process.cwd() } }) + "\\n");
+const out = fs.openSync(report, "a");
+let err = "";
+let done = false;
+const end = (code) => {
+  if (done) return;
+  done = true;
+  fs.closeSync(out);
+  fs.appendFileSync(report, JSON.stringify({ efaimo: { stderr: err } }) + "\\n");
+  process.exitCode = code;
+};
+const c = spawn("go", args, { stdio: ["ignore", out, "pipe"], windowsHide: true });
+c.stderr.on("data", (d) => { process.stderr.write(d); err = (err + d).slice(-8000); });
+c.on("error", (e) => { err += String(e.message); end(127); });
+c.on("close", (code) => end(code ?? 1));
+`;
+
+/** go test's flags that take a value; the rest are booleans. */
+export const GO_VALUE = new Set(
+  ["run", "skip", "count", "tags", "timeout", "p", "parallel", "cpu", "bench", "benchtime", "coverprofile", "covermode", "coverpkg", "o", "exec", "ldflags", "gcflags", "asmflags", "mod", "modfile", "C", "vet", "shuffle", "list", "fuzz", "fuzztime", "fuzzminimizetime", "outputdir", "blockprofile", "blockprofilerate", "cpuprofile", "memprofile", "memprofilerate", "mutexprofile", "mutexprofilefraction", "trace", "pkgdir", "toolexec", "overlay", "pgo", "installsuffix", "compiler", "gccgoflags"].flatMap((f) => [`-${f}`, `--${f}`]),
+);
+
+const readOr = (p: string) => {
+  try {
+    return fs.readFileSync(p, "utf8");
+  } catch {
+    return "";
+  }
+};
+
+/** The tests a Go test file declares: top-level ones (tests, examples, fuzz targets), and methods named like tests, which a suite runs as subtests of a top-level test. */
+export function goTests(src: string): { tops: string[]; methods: string[] } {
+  const tops = [...src.matchAll(/^func\s+((?:Test|Example|Fuzz)(?![a-z])\w*)\s*\(/gm)].map((m) => m[1]!).filter((n) => n !== "TestMain");
+  const methods = [...src.matchAll(/^func\s*\([^)]*\)\s*(Test\w*)\s*\(/gm)].map((m) => m[1]!);
+  return { tops, methods };
+}
+
+/** The folder of a Go package: under the module that holds `cwd`, else the longest tail of the import path that is a folder of the tree (another module of a go.work). */
+function goDir(root: string, cwd: string, id: string): string | null {
+  for (let d = cwd; ; d = path.dirname(d)) {
+    const mod = /^module\s+"?([^\s"]+)/m.exec(readOr(path.join(d, "go.mod")))?.[1];
+    if (mod) {
+      if (id === mod) return d;
+      if (id.startsWith(mod + "/")) return path.join(d, ...id.slice(mod.length + 1).split("/"));
+      break;
+    }
+    if (path.dirname(d) === d || path.relative(root, d).startsWith("..")) break;
+  }
+  const parts = id.split("/");
+  for (let k = 1; k < parts.length; k++) {
+    const cand = path.join(root, ...parts.slice(k));
+    if (fs.existsSync(cand) && fs.statSync(cand).isDirectory()) return cand;
+  }
+  return null;
+}
+
+const GO_FRAME = /^\s*(=== (RUN|PAUSE|CONT|NAME)|--- (PASS|FAIL|SKIP|BENCH))\b/;
+
+/** A failed Go test's output without the runner's frame lines, a panic's first line first. */
+function goMsg(out: string): string {
+  const ls = out.split("\n").map((l) => l.trim()).filter((l) => l && !GO_FRAME.test(l));
+  const p = ls.findIndex((l) => l.startsWith("panic: "));
+  if (p > 0) ls.unshift(...ls.splice(p, 1));
+  return ls.join("\n").slice(0, 4000);
+}
+
+interface GoEvent {
+  Action?: string;
+  Package?: string;
+  ImportPath?: string;
+  Test?: string;
+  Output?: string;
+  FailedBuild?: string;
+  efaimo?: { cwd?: string; stderr?: string };
+}
+
+const go: Adapter = {
+  id: "go",
+  version(_cwd, _step, _v, env) {
+    // from green's own temp folder, where no go.mod asks for another toolchain
+    const r = spawnSync("go", ["env", "GOVERSION"], { cwd: getEnv(env, "TMP") ?? os.tmpdir(), env, encoding: "utf8", windowsHide: true });
+    return r.status === 0 && r.stdout.trim() ? r.stdout.trim().replace(/^go/, "") : null;
+  },
+  invoke(step, cwd, scratch, _v, files) {
+    const helper = path.join(scratch, "go-runner.mjs");
+    if (!fs.existsSync(helper)) fs.writeFileSync(helper, GO_RUNNER);
+    const report = reportPath(scratch, "jsonl");
+    // what follows -args goes to the test binary
+    const cut = step.args.findIndex((a) => a === "-args" || a === "--args");
+    const { flags, positionals } = splitArgs(cut < 0 ? step.args : step.args.slice(0, cut), GO_VALUE);
+    // the check's -json is green's own; with files, its -run gives way to the tests those files declare
+    // shortcut: a check that filters with -run has every test of the changed files run on reverse-apply and mutants; intersect the two patterns when such a check shows up
+    const own: string[] = [];
+    for (let i = 0; i < flags.length; i++) {
+      const f = flags[i]!;
+      const takes = !f.includes("=") && GO_VALUE.has(f) && i + 1 < flags.length;
+      const name = f.replace(/^--/, "-").split("=")[0];
+      if (name === "-json" || (files && name === "-run")) {
+        if (takes) i++;
+        continue;
+      }
+      own.push(f, ...(takes ? [flags[++i]!] : []));
+    }
+    let pkgs = positionals;
+    let run: string[] = [];
+    if (files) {
+      pkgs = [...new Set(files.map((f) => (path.posix.dirname(f) === "." ? "." : `./${path.posix.dirname(f)}`)))];
+      const decl = files.map((f) => goTests(readOr(path.join(cwd, f))));
+      // a suite's methods run under a top-level test that may live in another file, so such a package runs whole
+      if (decl.every((d) => d.tops.length && !d.methods.length)) run = [`-run=^(${[...new Set(decl.flatMap((d) => d.tops))].join("|")})$`];
+    }
+    return { cmd: process.execPath, args: [helper, report, "test", "-json", ...own, ...run, ...pkgs, ...(cut < 0 ? [] : step.args.slice(cut))], env: step.env, report };
+  },
+  read(report, root) {
+    let text: string;
+    try {
+      text = fs.readFileSync(report, "utf8");
+    } catch {
+      return null;
+    }
+    let cwd: string | null = null;
+    let stderr = "";
+    const pkgs = new Map<string, { out: string; build: string; buildFailed: boolean; failed: boolean; status: Map<string, string>; outs: Map<string, string> }>();
+    const pkg = (id: string) => {
+      // `example.com/m/b_test [example.com/m/b.test]`, a build event's name for the package's external tests
+      const k = id.replace(/ \[[^\]]*\]$/, "").replace(/_test$/, "");
+      let p = pkgs.get(k);
+      if (!p) pkgs.set(k, (p = { out: "", build: "", buildFailed: false, failed: false, status: new Map(), outs: new Map() }));
+      return p;
+    };
+    for (const line of text.split("\n")) {
+      if (!line.trim()) continue;
+      let e: GoEvent;
+      try {
+        e = JSON.parse(line) as GoEvent;
+      } catch {
+        continue;
+      }
+      if (e.efaimo) {
+        cwd = e.efaimo.cwd ?? cwd;
+        stderr = e.efaimo.stderr ?? stderr;
+        continue;
+      }
+      // Go 1.24 and later report build errors as events of their own
+      if (e.ImportPath && !e.Package) {
+        const p = pkg(e.ImportPath);
+        if (e.Action === "build-output") p.build += e.Output ?? "";
+        if (e.Action === "build-fail") p.buildFailed = true;
+        continue;
+      }
+      if (!e.Package) continue;
+      const p = pkg(e.Package);
+      if (!e.Test) {
+        if (e.Action === "output") p.out += e.Output ?? "";
+        if (e.Action === "fail") p.failed = true;
+        if (e.FailedBuild) p.buildFailed = true;
+        continue;
+      }
+      // a top-level test's output holds its subtests', where a table test's failures are written
+      const top = e.Test.split("/")[0]!;
+      if (e.Action === "output") p.outs.set(top, (p.outs.get(top) ?? "") + (e.Output ?? ""));
+      if (e.Action === "pass" || e.Action === "fail" || e.Action === "skip") p.status.set(e.Test, e.Action);
+    }
+    const files = new Map<string, FileResult>();
+    const at = (k: string) => {
+      let f = files.get(k);
+      if (!f) files.set(k, (f = emptyFile()));
+      return f;
+    };
+    for (const [id, p] of pkgs) {
+      const dir = cwd ? goDir(root, cwd, id) : null;
+      const decl = new Map<string, ReturnType<typeof goTests>>();
+      if (dir) {
+        let names: string[] = [];
+        try {
+          names = fs.readdirSync(dir);
+        } catch {
+          /* not a folder of the tree */
+        }
+        for (const n of names) if (n.endsWith("_test.go") && !/^[._]/.test(n)) decl.set(rel(root, path.join(dir, n)), goTests(readOr(path.join(dir, n))));
+      }
+      const topFile = new Map<string, string>();
+      const methodFile = new Map<string, string>();
+      for (const [file, d] of decl) {
+        for (const n of d.tops) topFile.set(n, file);
+        for (const n of d.methods) methodFile.set(n, file);
+      }
+      if (p.buildFailed || /\[(build|setup) failed\]/.test(p.out)) {
+        // the compiler's first error first, without the `# package` header go puts above it
+        const errs = (p.build || stderr).split("\n").filter((l) => l.trim() && !l.startsWith("# "));
+        const why = `${errs.join("\n").slice(0, 3900)}\n[build failed]`.trim();
+        for (const file of decl.keys()) at(file).loadError = why;
+        continue;
+      }
+      for (const [name, status] of p.status) {
+        const parts = name.split("/");
+        // a test whose file green cannot place still counts, under its package's name
+        const file = parts.length === 1 ? (topFile.get(name) ?? id) : parts.length === 2 && methodFile.has(parts[1]!) && methodFile.get(parts[1]!) !== topFile.get(parts[0]!) ? methodFile.get(parts[1]!)! : null;
+        if (!file) continue;
+        const f = at(file);
+        if (status === "pass") f.passed++;
+        else if (status === "skip") f.skipped++;
+        else {
+          f.failed++;
+          f.failures.push({ name, msg: goMsg(p.outs.get(parts[0]!) ?? "") });
+        }
+      }
+      // TestMain exiting non-zero, a panic in an init, a timeout between tests: the package failed with no test failing
+      if (p.failed && ![...p.status.values()].includes("fail")) {
+        const why = `the package failed outside any test\n${goMsg(p.out)}`.slice(0, 4000);
+        for (const file of decl.keys()) at(file).loadError ??= why;
+      }
+    }
+    return total(files);
+  },
+  canary(sibling, nonce, root) {
+    // the sibling's package clause, so an external test package (`package x_test`) gets a canary of its own kind
+    const pkg = /^package\s+(\w+)/m.exec(readOr(path.join(root, sibling)))?.[1] ?? "main";
+    const dir = path.posix.dirname(sibling);
+    return { file: `${dir === "." ? "" : dir + "/"}efaimo_canary_${nonce}_test.go`, body: `package ${pkg}\n\nimport "testing"\n\nfunc TestEfaimoCanary_${nonce}(t *testing.T) {\n\tt.Fatal("efaimo canary ${nonce}")\n}\n` };
+  },
+};
+
+export const ADAPTERS: Record<RunnerId, Adapter> = { vitest, jest, node, pytest, go };
