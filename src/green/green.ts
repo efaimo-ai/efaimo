@@ -5,7 +5,8 @@ import { git, gitBytes, isHarness, overlayBlobs, resolveChange, short, treeKey, 
 import { appendVerdict, cacheable, cacheKey, readCache, witnessFor, writeCache, type Witness } from "./store.js";
 import { VERSION } from "../version.js";
 import { resolveCheck, type Check, type RunnerStep } from "./check.js";
-import { explainMissing } from "./cause.js";
+import { explainMissing, type Cause } from "./cause.js";
+import { deafCause, deafHints, type Hints } from "./hints.js";
 import { diffLines, mutantsFor, onlyInert } from "./mutate.js";
 import { GreenError, runProc, type Proc } from "./proc.js";
 import { ADAPTERS, type Adapter, type FileResult, type RunReport } from "./runners.js";
@@ -60,7 +61,9 @@ export interface GreenReport {
   run: { exit: number | null; passed: number; failed: number; skipped: number; files: number; ms: number; failedStep: string | null; timedOut: boolean; tail: string | null } | null;
   inventory: { changed: string[]; missing: Array<{ file: string; tests: number }>; skippedOnly: string[] } | null;
   canary: { spots: Spot[]; exit: number | null; asWrittenExit: number | null; ms: number } | null;
-  cause: { step: { what: string; result: string } | null; notes: string[] } | null;
+  cause: Cause | null;
+  /** places in CI and the check's scripts that can hide a failing test: hints, never a verdict (hints.ts) */
+  hints: Hints | null;
   reverse: { files: number; cls: RevClass; stable: boolean; first: string | null; ms: number } | null;
   mutate: { eligible: number; ran: Array<{ at: string; op: string; result: string; by?: string }>; skipped: Record<string, number>; sane: boolean; ms: number } | null;
   verdict: Verdict & { reason: string };
@@ -356,6 +359,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     inventory: null,
     canary: null,
     cause: null,
+    hints: null,
     reverse: null,
     mutate: null,
     verdict: { status: "unjudged", code: null, rule: null, level: 0, reason: "" },
@@ -421,6 +425,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     const adapter = step ? ADAPTERS[step.runner] : null;
     const version = step && adapter ? adapter.version(path.join(sb.root, check.runnerDir), step, change.root) : null;
     report.check = { label: check.label, script: check.script, dir: check.dir, runner: step?.runner ?? null, version, wrapped: check.wrapped, asWritten: check.asWritten };
+    report.hints = deafHints(sb.root, check);
     report.replay = replayId(change, check, version);
     report.cache = { key: cacheKey(report.replay, { engine: VERSION, budgetMs: o.budgetMs, mutants: o.mutants, network: o.network }), hit: false, at: null, ms: null };
     const hit = o.cache === false ? null : readCache(change.root, report.cache.key);
@@ -534,10 +539,17 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     const moved = can.rep ? [...rep.files].filter(([k, f]) => { const g = can.rep!.files.get(k); return g && (g.failed !== f.failed || g.passed !== f.passed); }).map(([k]) => k) : [];
     if (moved.length) j.gaps.push(`results moved between two runs of the same tree in ${moved.slice(0, 3).join(", ")}: a flaky check`);
     const canary: CanaryEvidence = { planted: planted.length, failed: n("failed"), passed: n("passed"), uncollected: n("uncollected"), broken: n("broken"), exit: can.code, asWrittenExit };
+    // the runner went red and the check as written did not: name the line that loses the exit code
+    const deaf = canary.failed > 0 && can.code !== 0 && asWrittenExit === 0 ? deafCause(report.hints) : null;
+    if (deaf) {
+      report.cause = deaf;
+      ui?.step("cause", deaf.step!.what);
+      ui?.result(deaf.step!.result);
+    }
 
     // ---- cause: why changed test files are outside the run
     if (missing.length) {
-      const bin = step.runner === "vitest" ? (adapter.invoke(step, j.cwd, sb.scratch, change.root).args[0] ?? null) : null;
+      const bin = step.runner === "vitest" || step.runner === "jest" ? (adapter.invoke(step, j.cwd, sb.scratch, change.root).args[0] ?? null) : null;
       const cause = await explainMissing(sb.root, check, missing, (args, cwd) => runProc(process.execPath, args, { cwd, env: sb.envAt(check.runnerDir), timeoutMs: Math.max(1000, Math.min(60_000, j.left())) }), bin);
       report.cause = cause;
       if (cause.step) {

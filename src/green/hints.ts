@@ -1,0 +1,287 @@
+import fs from "node:fs";
+import path from "node:path";
+import { isMap, isScalar, isSeq, LineCounter, parseDocument, type Node, type YAMLMap } from "yaml";
+import type { Cause } from "./cause.js";
+import { splitScript, words, type Check } from "./check.js";
+
+/**
+ * The deaf-check preview: places in CI and in the scripts a check goes through
+ * that can keep a failing test from turning it red. Read, never run. These are
+ * hints and never decide a verdict; the canary does (H2). They say where to look.
+ */
+
+export type HintKind = "continue-on-error" | "exit-swallowed" | "set-e-off" | "pass-with-no-tests" | "pytest-exit-5" | "pipe" | "retry";
+
+export interface Hint {
+  kind: HintKind;
+  /** posix, relative to the repository root; "" for the check command itself (--cmd) */
+  file: string;
+  line: number | null;
+  /** the line as written, trimmed */
+  text: string;
+  /** how it can hide a failing test, in one sentence */
+  why: string;
+}
+
+export interface Hints {
+  /** every file read, so an empty `found` can be told apart from nothing examined */
+  read: string[];
+  found: Hint[];
+}
+
+/** How a shell runs the text: `sh` for bash, sh and npm's script shell; `other` for pwsh, cmd and python, where only flags are read. */
+interface Shell {
+  kind: "sh" | "other";
+  errexit: boolean;
+  pipefail: boolean;
+  /** how the text gets its shell, for the hint's sentence */
+  how: string;
+}
+
+// npm, pnpm and yarn run a script with `sh -c` on POSIX and cmd.exe on Windows: no errexit, no pipefail.
+const SCRIPT_SHELL: Shell = { kind: "sh", errexit: false, pipefail: false, how: "a package script runs in sh -c" };
+
+/**
+ * A `run:` step's shell, from GitHub's table (docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax,
+ * "jobs.<job_id>.steps[*].shell" and "Exit codes and error action preference", read 2026-12-07): with no `shell:` a
+ * Linux or macOS step runs `bash -e {0}`, so errexit is on and pipefail is off; `shell: bash` runs
+ * `bash --noprofile --norc -eo pipefail {0}`; `shell: sh` runs `sh -e {0}`; on Windows the default is pwsh.
+ */
+export function stepShell(shell: string | undefined, windows: boolean): Shell {
+  if (shell === undefined) return windows ? { kind: "other", errexit: false, pipefail: false, how: "pwsh" } : { kind: "sh", errexit: true, pipefail: false, how: "a run step with no shell: runs bash -e" };
+  const s = shell.trim();
+  if (s === "bash") return { kind: "sh", errexit: true, pipefail: true, how: "shell: bash" };
+  if (s === "sh") return { kind: "sh", errexit: true, pipefail: false, how: "shell: sh runs sh -e" };
+  if (/^(ba|z|da)?sh\b/.test(s)) return { kind: "sh", errexit: /(^|\s)-[a-z]*e|errexit/.test(s), pipefail: /pipefail/.test(s), how: `shell: ${s}` };
+  return { kind: "other", errexit: false, pipefail: false, how: `shell: ${s}` };
+}
+
+const RUNNER = /(^|[\s/"'])(vitest|jest|pytest|py\.test)(\.cmd|\.exe)?(?=\s|$|["'])|\bnode\b.*\s--test\b|\s-m\s+pytest\b|\bbun\s+test\b/;
+const RETRY_ACTION = /^(nick-fields\/retry|Wandalen\/wretry\.action)@/i;
+// `npm i -D vitest` names a runner and runs no test
+const INSTALL = /^\s*(sudo\s+)?(npm|pnpm|yarn|bun|pip3?|python3?\s+-m\s+pip|uv\s+pip|poetry|apt(-get)?|brew)\s+(install|i|add|ci)\b/;
+
+/** Whether a command segment runs the tests: a runner, or a package manager calling a script that reaches one. */
+function tester(scriptNames: string[]): (seg: string) => boolean {
+  const names = [...new Set(["test", "t", ...scriptNames])].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  const pm = new RegExp(`\\b(npm|pnpm|yarn|bun)\\b(\\s+\\S+)*?\\s+(run\\s+|run-script\\s+)?(${names})(\\s|$)|\\b(turbo|nx)\\b.*\\btest\\b`);
+  return (seg) => !INSTALL.test(seg) && (RUNNER.test(seg) || pm.test(seg));
+}
+
+/**
+ * Reads lines of shell for the ways a test command's failure can be lost: what
+ * follows it after ||, ; or &, a pipe with pipefail off, set +e before it, and
+ * flags that pass with nothing run or retry a failure.
+ */
+export function scanShell(text: string, firstLine: number | null, file: string, sh: Shell, isTest: (seg: string) => boolean): Hint[] {
+  const out: Hint[] = [];
+  const add = (kind: HintKind, i: number, line: string, why: string) => {
+    if (!out.some((h) => h.kind === kind && h.line === (firstLine === null ? null : firstLine + i) && h.text === line.trim())) out.push({ kind, file, line: firstLine === null ? null : firstLine + i, text: line.trim(), why });
+  };
+  const raw = text.split("\n");
+  // PIPESTATUS reads a pipe's first exit code on purpose
+  const pipestatus = /PIPESTATUS/.test(text);
+  let errexit = sh.errexit;
+  let pipefail = sh.pipefail;
+  let setOff: number | null = null;
+  let pytestSeen = false;
+  for (let i = 0; i < raw.length; i++) {
+    const start = i;
+    let line = raw[i]!;
+    while (/\\\s*$/.test(line) && i + 1 < raw.length) line = line.replace(/\\\s*$/, " ") + raw[++i]!;
+    if (/^\s*#/.test(line)) continue;
+    const segs = splitScript(line);
+    for (let k = 0; k < segs.length; k++) {
+      const seg = segs[k]!.text;
+      const w = words(seg);
+      if (sh.kind === "sh" && w[0] === "set") {
+        for (let a = 1; a < w.length; a++) {
+          const m = /^([-+])([a-zA-Z]*)$/.exec(w[a]!);
+          if (!m) continue;
+          const on = m[1] === "-";
+          if (m[2]!.includes("e")) {
+            errexit = on;
+            if (!on) setOff = start;
+          }
+          if (m[2]!.includes("o") && (w[a + 1] === "pipefail" || w[a + 1] === "errexit")) {
+            if (w[a + 1] === "pipefail") pipefail = on;
+            else errexit = on;
+            a++;
+          }
+        }
+        continue;
+      }
+      if (sh.kind === "sh" && pytestSeen && /\$\?/.test(seg) && /(^|[^\d])5([^\d]|$)/.test(seg)) add("pytest-exit-5", start, line, "exit code 5, pytest's code for no tests collected, is let through");
+      if (!isTest(seg)) continue;
+      if (/\bpy(\.)?test\b/.test(seg)) pytestSeen = true;
+      if (/(^|\s)--pass(WithNoTests|-with-no-tests)(=true)?(\s|$)/.test(seg)) add("pass-with-no-tests", start, line, "--passWithNoTests exits 0 when no test file is collected");
+      if (/(^|\s)--suppress-no-test-exit-code(\s|$)/.test(seg)) add("pytest-exit-5", start, line, "--suppress-no-test-exit-code turns pytest's exit code 5 (no tests collected) into 0");
+      const retry = /(^|\s)(--retry|--reruns)(=|\s+)(\d+)/.exec(seg);
+      if (retry && Number(retry[4]) > 0) add("retry", start, line, `${retry[2]} ${retry[4]} runs a failing test again, so one that fails and then passes reports green`);
+      if (sh.kind !== "sh") continue;
+      if (setOff !== null && !errexit) add("set-e-off", setOff, raw[setOff]!, `set +e lets the step go on past a failing test command, so its exit code comes from what runs last`);
+      // follow what joins this command to the rest of the line
+      for (let j = k; j < segs.length; j++) {
+        const op = segs[j]!.op;
+        const next = segs[j + 1]?.text ?? "";
+        if (op === "&&") continue;
+        if (op === "|") {
+          if (!pipefail && !pipestatus) add("pipe", start, line, `the pipe into ${words(next)[0] ?? "the next command"} reports that command's exit code, because pipefail is off (${sh.how})`);
+          continue;
+        }
+        if (op === "||") {
+          if (/\$\?/.test(next) && /(^|[^\d])5([^\d]|$)/.test(next)) add("pytest-exit-5", start, line, "exit code 5, pytest's code for no tests collected, is let through");
+          else if (/^(true|:|exit\s+0|echo\b|printf\b)/.test(next)) add("exit-swallowed", start, line, `|| ${words(next)[0]} replaces a failing exit code with ${words(next)[0] === "exit" ? "0" : `that of ${words(next)[0]}`}`);
+        } else if (op === "&") add("exit-swallowed", start, line, "& runs the tests in the background, so their exit code is not the step's");
+        else if (op === ";" && !errexit && next) add("exit-swallowed", start, line, `with errexit off (${sh.how}), the exit code after ; is that of ${words(next)[0]}`);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/** The first line at or after `from` that names `key` as a key (JSON or JS object), 1-based; null when none does. */
+export function keyLine(text: string, key: string, from = 0): number | null {
+  const re = new RegExp(`(^|[\\s{,])["']?${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["']?\\s*:`);
+  const lines = text.split("\n");
+  for (let i = from; i < lines.length; i++) if (re.test(lines[i]!)) return i + 1;
+  return null;
+}
+
+const posix = (p: string) => p.split(path.sep).join("/");
+
+function readText(root: string, rel: string, read: string[]): string | null {
+  try {
+    const t = fs.readFileSync(path.join(root, rel), "utf8");
+    if (!read.includes(rel)) read.push(rel);
+    return t;
+  } catch {
+    return null;
+  }
+}
+
+/** Every hint for this check: the workflows of the judged tree, the scripts the check goes through, the command itself, and the runner config. */
+export function deafHints(root: string, check: Check): Hints {
+  const read: string[] = [];
+  const found: Hint[] = [];
+  const reaching = check.scripts.filter((s) => s.runs).map((s) => s.name);
+  const isTest = tester(reaching);
+
+  // the check command, when it came from --cmd; `npm test` is read through the scripts below
+  if (check.scripts.length === 0 || check.label !== `${check.pm} test`) found.push(...scanShell(check.label, null, "", SCRIPT_SHELL, isTest));
+
+  for (const s of check.scripts) {
+    const rel = posix(path.join(s.dir, "package.json"));
+    const text = readText(root, rel, read);
+    if (text === null) continue;
+    let body: string | undefined;
+    try {
+      body = (JSON.parse(text) as { scripts?: Record<string, string> }).scripts?.[s.name];
+    } catch {
+      continue;
+    }
+    if (body === undefined) continue;
+    const line = keyLine(text, s.name, (keyLine(text, "scripts") ?? 1) - 1);
+    found.push(...scanShell(body, line, rel, SCRIPT_SHELL, isTest).map((h) => ({ ...h, text: `"${s.name}": ${JSON.stringify(body)}` })));
+  }
+
+  // runner configuration: passWithNoTests and retry set in a config file, rerun or exit-code flags in pytest's addopts
+  let dirents: string[] = [];
+  try {
+    dirents = fs.readdirSync(path.join(root, check.runnerDir)).sort();
+  } catch {
+    /* no runner directory */
+  }
+  for (const f of dirents.filter((x) => /^(vitest|vite|jest)\.config\.[cm]?[jt]s(on)?$|^vitest\.workspace\.|^(pytest\.ini|pyproject\.toml|setup\.cfg|tox\.ini)$/.test(x))) {
+    const rel = posix(path.join(check.runnerDir, f));
+    const text = readText(root, rel, read);
+    if (text === null) continue;
+    text.split("\n").forEach((l, i) => {
+      const at = { file: rel, line: i + 1, text: l.trim() };
+      if (/(^|[\s{,])["']?passWithNoTests["']?\s*:\s*true\b/.test(l)) found.push({ kind: "pass-with-no-tests", ...at, why: "passWithNoTests exits 0 when no test file is collected" });
+      if (/(^|[\s{,])["']?retry["']?\s*:\s*[1-9]/.test(l)) found.push({ kind: "retry", ...at, why: "retry runs a failing test again, so one that fails and then passes reports green" });
+      // shortcut: one line at a time, so an addopts list split over lines is read item by item whatever section holds it; parse the section when a false hint shows up
+      if (/--reruns(=|\s+)[1-9]/.test(l)) found.push({ kind: "retry", ...at, why: "--reruns runs a failing test again, so one that fails and then passes reports green" });
+      if (/--suppress-no-test-exit-code/.test(l)) found.push({ kind: "pytest-exit-5", ...at, why: "--suppress-no-test-exit-code turns pytest's exit code 5 (no tests collected) into 0" });
+    });
+  }
+
+  found.push(...workflowHints(root, read, isTest));
+  return { read, found };
+}
+
+/** `file:line`, or the check command when the hint is about --cmd */
+export const hintAt = (h: Hint) => (h.file ? `${h.file}${h.line ? `:${h.line}` : ""}` : "the check command");
+
+/**
+ * The cause line for H2 when the check as written exited 0 with a caught canary:
+ * a hint in the check's own scripts or command that loses the exit code. A
+ * workflow hint is left out, because the canary ran the check here, not in CI.
+ */
+export function deafCause(h: Hints | null): Cause | null {
+  const hit = h?.found.find((x) => !x.file.startsWith(".github/") && (x.kind === "exit-swallowed" || x.kind === "pipe" || x.kind === "set-e-off"));
+  if (!hit) return null;
+  return { step: { what: hintAt(hit), result: hit.text }, notes: [`${hintAt(hit)}: ${hit.why}`], via: "hint" };
+}
+
+const lineAt = (lc: LineCounter, n: Node | null | undefined) => (n?.range ? lc.linePos(n.range[0]).line : null);
+
+/** `continue-on-error`, a retry action and the shell lines of every workflow step that runs the tests. */
+function workflowHints(root: string, read: string[], isTest: (seg: string) => boolean): Hint[] {
+  const out: Hint[] = [];
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(path.join(root, ".github", "workflows")).filter((f) => /\.ya?ml$/.test(f)).sort();
+  } catch {
+    return out;
+  }
+  for (const f of files) {
+    const rel = `.github/workflows/${f}`;
+    const text = readText(root, rel, read);
+    if (text === null) continue;
+    const lc = new LineCounter();
+    const doc = parseDocument(text, { lineCounter: lc });
+    const src = text.split("\n");
+    const lineText = (n: number | null) => (n ? (src[n - 1] ?? "").trim() : "");
+    const shellOf = (m: unknown) => (isMap(m) ? m.getIn(["defaults", "run", "shell"]) : undefined) as string | undefined;
+    const wfShell = shellOf(doc.contents);
+    const coe = (m: YAMLMap, effect: string) => {
+      const v = m.get("continue-on-error", true);
+      if (!isScalar(v)) return;
+      const val = v.value;
+      const expr = typeof val === "string" && /\$\{\{/.test(val);
+      if (val !== true && val !== "true" && !expr) return;
+      const line = lineAt(lc, v);
+      out.push({ kind: "continue-on-error", file: rel, line, text: lineText(line), why: expr ? `continue-on-error is an expression here, and when it is true ${effect}` : `continue-on-error: true means ${effect}` });
+    };
+    const jobs = doc.get("jobs");
+    if (!isMap(jobs)) continue;
+    for (const pair of jobs.items) {
+      const job = pair.value;
+      if (!isMap(job)) continue;
+      const windows = /windows/i.test(JSON.stringify(job.toJSON()["runs-on"] ?? ""));
+      const jobShell = shellOf(job) ?? wfShell;
+      const steps = job.get("steps");
+      let runsTests = false;
+      for (const step of isSeq(steps) ? steps.items : []) {
+        if (!isMap(step)) continue;
+        const uses = step.get("uses", true);
+        const retry = isScalar(uses) && RETRY_ACTION.test(String(uses.value));
+        const cmd = (step.get("run", true) ?? (retry ? (step.getIn(["with", "command"], true) as Node | undefined) : undefined)) as Node | undefined;
+        if (!isScalar(cmd)) continue;
+        const body = String(cmd.value);
+        if (!body.split("\n").some((l) => splitScript(l).some((s) => isTest(s.text)))) continue;
+        runsTests = true;
+        // a block scalar's text starts on the line after its | or > header
+        // shortcut: a folded (>) block joins lines, so its line numbers are approximate; read exactly when one shows up in a real workflow
+        const first = lineAt(lc, cmd)! + (cmd.type === "BLOCK_LITERAL" || cmd.type === "BLOCK_FOLDED" ? 1 : 0);
+        out.push(...scanShell(body, first, rel, stepShell((step.get("shell") as string | undefined) ?? jobShell, windows), isTest));
+        coe(step, "the job passes when this step fails");
+        if (retry) out.push({ kind: "retry", file: rel, line: lineAt(lc, uses), text: lineText(lineAt(lc, uses)), why: `${String(uses.value).split("@")[0]} runs the tests again after a failure, so one that fails and then passes reports green` });
+      }
+      if (runsTests) coe(job, "the workflow passes when this job fails");
+    }
+  }
+  return out;
+}

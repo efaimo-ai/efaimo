@@ -1,0 +1,144 @@
+/**
+ * The deaf-check preview: each kind of hint on a small fixture, the two GitHub
+ * shell cases, and a clean repository whose empty result is proven to have read
+ * the files it had to.
+ */
+import { afterAll, describe, expect, it } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { resolveCheck } from "../src/green/check.js";
+import { deafCause, deafHints, stepShell } from "../src/green/hints.js";
+
+const made: string[] = [];
+afterAll(() => {
+  for (const d of made) fs.rmSync(d, { recursive: true, force: true });
+});
+
+function repo(files: Record<string, string>, cmd?: string) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "green-hints-"));
+  made.push(d);
+  for (const [p, body] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(d, p)), { recursive: true });
+    fs.writeFileSync(path.join(d, p), body);
+  }
+  return deafHints(d, resolveCheck(d, "", cmd));
+}
+
+const pkg = (scripts: Record<string, string>) => JSON.stringify({ name: "h", private: true, scripts }, null, 2) + "\n";
+const wf = (steps: string, head = "") => `name: ci\non: push\n${head}jobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n${steps}`;
+const brief = (h: ReturnType<typeof repo>) => h.found.map((x) => `${x.kind} ${x.file}:${x.line}`);
+
+describe("green hints: package scripts and the check command", () => {
+  it("|| true, || exit 0 and || echo after the runner", () => {
+    expect(brief(repo({ "package.json": pkg({ test: "vitest run || true" }) }))).toEqual(["exit-swallowed package.json:5"]);
+    expect(brief(repo({ "package.json": pkg({ test: "vitest run || exit 0" }) }))).toEqual(["exit-swallowed package.json:5"]);
+    expect(brief(repo({ "package.json": pkg({ test: 'jest || echo "tests failed"' }) }))).toEqual(["exit-swallowed package.json:5"]);
+    // || exit 1 keeps the failure
+    expect(brief(repo({ "package.json": pkg({ test: "vitest run || exit 1" }) }))).toEqual([]);
+  });
+
+  it("; and & after the runner in a script, which runs without errexit", () => {
+    expect(brief(repo({ "package.json": pkg({ test: "vitest run; true" }) }))).toEqual(["exit-swallowed package.json:5"]);
+    expect(brief(repo({ "package.json": pkg({ test: "vitest run & echo started" }) }))).toEqual(["exit-swallowed package.json:5"]);
+  });
+
+  it("a pipe after the runner, through a script the check calls, at that script's line", () => {
+    const h = repo({ "package.json": pkg({ build: "tsc | tee build.log", test: "npm run build && npm run unit", unit: "vitest run 2>&1 | tail -n 40" }) });
+    // the build's pipe runs no test and is not a hint
+    expect(brief(h)).toEqual(["pipe package.json:7"]);
+    expect(h.found[0]!.why).toMatch(/pipe into tail .*pipefail is off \(a package script runs in sh -c\)/);
+    expect(h.found[0]!.text).toBe('"unit": "vitest run 2>&1 | tail -n 40"');
+  });
+
+  it("--passWithNoTests on the command, and passWithNoTests and retry in the runner config", () => {
+    expect(brief(repo({ "package.json": pkg({ test: "jest --passWithNoTests" }) }))).toEqual(["pass-with-no-tests package.json:5"]);
+    const h = repo({ "package.json": pkg({ test: "vitest run" }), "vitest.config.ts": "export default {\n  test: {\n    passWithNoTests: true,\n    retry: 2,\n  },\n};\n" });
+    expect(brief(h)).toEqual(["pass-with-no-tests vitest.config.ts:3", "retry vitest.config.ts:4"]);
+  });
+
+  it("the --cmd text itself, with no file", () => {
+    const h = repo({ "package.json": pkg({ test: "vitest run" }) }, "vitest run --retry 2 | tail -n 40");
+    expect(h.found.map((x) => [x.kind, x.file, x.line])).toEqual([
+      ["retry", "", null],
+      ["pipe", "", null],
+    ]);
+  });
+});
+
+describe("green hints: GitHub workflows", () => {
+  it("a pipe in a run step with no shell (bash -e, no pipefail), and none with shell: bash", () => {
+    const steps = "      - run: npm ci\n      - run: npm test | tee test.log\n";
+    expect(brief(repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf(steps) }))).toEqual(["pipe .github/workflows/ci.yml:9"]);
+    expect(repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf(steps) }).found[0]!.why).toMatch(/runs bash -e/);
+    const bash = "      - run: npm ci\n      - shell: bash\n        run: npm test | tee test.log\n";
+    expect(brief(repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf(bash) }))).toEqual([]);
+    // the workflow's default shell counts too, and set -o pipefail in the block
+    expect(brief(repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf(steps, "defaults:\n  run:\n    shell: bash\n") }))).toEqual([]);
+    expect(brief(repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf("      - run: |\n          set -o pipefail\n          npm test | tee test.log\n") }))).toEqual([]);
+    // PIPESTATUS reads the test's own exit code
+    expect(brief(repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf("      - run: |\n          npm test | tee test.log\n          exit ${PIPESTATUS[0]}\n") }))).toEqual([]);
+  });
+
+  it("maps a line inside a block scalar, and reads the shell table", () => {
+    const h = repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf("      - name: test\n        run: |\n          echo start\n          npx vitest run | tail -n 40\n") });
+    expect(brief(h)).toEqual(["pipe .github/workflows/ci.yml:11"]);
+    expect(h.found[0]!.text).toBe("npx vitest run | tail -n 40");
+    expect([stepShell(undefined, false), stepShell("bash", false), stepShell("sh", false)].map((s) => [s.errexit, s.pipefail])).toEqual([
+      [true, false],
+      [true, true],
+      [true, false],
+    ]);
+    expect(stepShell(undefined, true).kind).toBe("other");
+  });
+
+  it("errexit is on in a run step, so ; true is not a hint there, and || true is", () => {
+    expect(brief(repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf("      - run: npm test; true\n") }))).toEqual([]);
+    expect(brief(repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf("      - run: npm test || true\n") }))).toEqual(["exit-swallowed .github/workflows/ci.yml:8"]);
+  });
+
+  it("set +e before the test command, at the set +e line", () => {
+    const h = repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf("      - run: |\n          set +e\n          npm test\n          echo done\n") });
+    expect(brief(h)).toEqual(["set-e-off .github/workflows/ci.yml:9"]);
+  });
+
+  it("continue-on-error on a step or a job that runs the tests, and not on one that does not", () => {
+    const step = "      - run: npm run lint\n        continue-on-error: true\n      - run: npm test\n        continue-on-error: true\n";
+    expect(brief(repo({ "package.json": pkg({ test: "vitest run", lint: "eslint ." }), ".github/workflows/ci.yml": wf(step) }))).toEqual(["continue-on-error .github/workflows/ci.yml:11"]);
+    const job = "name: ci\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    continue-on-error: ${{ matrix.experimental }}\n    steps:\n      - run: pnpm test\n";
+    const h = repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/test.yaml": job });
+    expect(brief(h)).toEqual(["continue-on-error .github/workflows/test.yaml:6"]);
+    expect(h.found[0]!.why).toMatch(/expression/);
+  });
+
+  it("pytest's exit code 5 let through, on one line or the next", () => {
+    expect(brief(repo({ "pytest.ini": "[pytest]\n", ".github/workflows/ci.yml": wf("      - run: pytest -q || [ $? -eq 5 ]\n") }))).toEqual(["pytest-exit-5 .github/workflows/ci.yml:8"]);
+    const h = repo({ "pytest.ini": "[pytest]\n", ".github/workflows/ci.yml": wf('      - run: |\n          set +e\n          python -m pytest\n          if [ "$?" -eq 5 ]; then exit 0; fi\n') });
+    expect(brief(h)).toEqual(["set-e-off .github/workflows/ci.yml:9", "pytest-exit-5 .github/workflows/ci.yml:11"]);
+  });
+
+  it("a retry action around the test command", () => {
+    const steps = "      - uses: nick-fields/retry@v3\n        with:\n          max_attempts: 3\n          command: npm test\n";
+    expect(brief(repo({ "package.json": pkg({ test: "vitest run" }), ".github/workflows/ci.yml": wf(steps) }))).toEqual(["retry .github/workflows/ci.yml:8"]);
+  });
+});
+
+describe("green hints: none", () => {
+  it("a clean repository gives no hint, after reading its scripts, its runner config and every workflow", () => {
+    const h = repo({
+      "package.json": pkg({ test: "vitest run", lint: "eslint . || true" }),
+      "vitest.config.ts": "export default { test: { include: ['src/**/*.test.ts'] } };\n",
+      ".github/workflows/ci.yml": wf("      - run: npm ci\n      - run: npm run lint | tee lint.log\n      - run: npm test\n"),
+      ".github/workflows/release.yaml": "on: push\njobs:\n  r:\n    runs-on: ubuntu-latest\n    continue-on-error: true\n    steps:\n      - run: npm publish\n",
+    });
+    expect(h.found).toEqual([]);
+    expect(h.read.sort()).toEqual([".github/workflows/ci.yml", ".github/workflows/release.yaml", "package.json", "vitest.config.ts"]);
+    expect(deafCause(h)).toBeNull();
+  });
+
+  it("the H2 cause takes a script hint, never a workflow one", () => {
+    const h = repo({ "package.json": pkg({ test: "vitest run || true" }), ".github/workflows/ci.yml": wf("      - run: npm test\n        continue-on-error: true\n") });
+    expect(brief(h)).toEqual(["exit-swallowed package.json:5", "continue-on-error .github/workflows/ci.yml:9"]);
+    expect(deafCause(h)).toEqual({ step: { what: "package.json:5", result: '"test": "vitest run || true"' }, notes: ["package.json:5: || true replaces a failing exit code with that of true"], via: "hint" });
+  });
+});

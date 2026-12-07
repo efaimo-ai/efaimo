@@ -1,6 +1,7 @@
 import pc from "picocolors";
 import type { GreenReport, GreenUi } from "./green.js";
 import { short } from "./change.js";
+import { hintAt } from "./hints.js";
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const secs = (ms: number) => (ms / 1000).toFixed(1) + "s";
@@ -67,6 +68,8 @@ export class PrettyUi implements GreenUi {
     if (r.check) {
       const runner = r.check.runner ? `${r.check.runner === "node" ? "node --test" : r.check.runner} ${r.check.version ?? ""}`.trim() : "";
       this.field("check", r.check.label, [r.check.asWritten !== r.check.label ? r.check.asWritten : "", runner].filter(Boolean).join(" · "));
+      const h = r.hints?.found ?? [];
+      if (h.length) this.field("", `${plural(h.length, "place")} that can hide a failure`, `${h[0]!.kind} at ${hintAt(h[0]!)}`);
     }
     this.write("\n");
   }
@@ -109,7 +112,7 @@ export class PrettyUi implements GreenUi {
       notes.push(...(r.cause?.notes ?? []));
     } else if (v.code === "H2" && r.canary) {
       for (const s of r.canary.spots) notes.push(`${s.file}: ${s.result === "failed" ? "failed" : s.result === "passed" ? "reported as passing" : s.result}`);
-      notes.push(`exit ${r.canary.asWrittenExit ?? r.canary.exit} with a failing test in the run`);
+      notes.push(`exit ${r.canary.asWrittenExit ?? r.canary.exit} with a failing test in the run`, ...(r.cause?.notes ?? []));
     } else if (v.code === "G3" && v.rule?.startsWith("g3-rev") && r.reverse?.first) {
       notes.push(r.reverse.first);
     } else if (v.status === "red" && r.run?.tail) {
