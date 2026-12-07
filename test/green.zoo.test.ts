@@ -762,6 +762,26 @@ describe.skipIf(!hasGo)("green zoo: go test", () => {
     expect([r.inventory?.missing, r.verdict.status, r.verdict.code]).toEqual([[], "unproven", "G2"]);
   });
 
+  it("a Go file this machine does not build and CI does counts toward no verdict: no mutant there survives, no test there is missing", TG, async () => {
+    // a platform CI builds for and this machine does not
+    const away = process.platform === "linux" ? "darwin" : "linux";
+    const label = (body: string) => `package calc\n\nfunc Label(n int) string {\n${body}}\n`;
+    const z = zoo({ ...calc, [`calc/label_${away}.go`]: label('\treturn "some"\n'), "calc/label_other.go": `//go:build !${away}\n\n` + label('\tif n > 9 {\n\t\treturn "many"\n\t}\n\treturn "some"\n') }, { vitest: false });
+    z.commit({
+      [`calc/label_${away}.go`]: label('\tif n == 0 {\n\t\treturn "zero"\n\t}\n\tif n > 9 {\n\t\treturn "many"\n\t}\n\treturn "some"\n'),
+      "calc/label_test.go": goTest("calc", "TestLabel", '\tif Label(10) != "many" {\n\t\tt.Fatal("Label(10)")\n\t}\n'),
+    });
+    const at = spawnSync("go", ["env", "GOOS", "GOARCH"], { encoding: "utf8", windowsHide: true }).stdout.trim().split(/\s+/).join("/");
+    const gap = (files: string) => `1 changed Go file is not built for ${at} with the check's build tags (${files}), so green left it out of the verdict: judge it again on a platform CI builds it for`;
+    const src = await judge(z.dir);
+    expect([src.verdict.status, src.verdict.code, src.reverse?.cls, src.mutate?.ran ?? []]).toEqual(["unproven", "G2", "pass", []]);
+    expect(src.gaps).toContain(gap(`calc/label_${away}.go`));
+    z.commit({ [`calc/triple_${away}_test.go`]: goTest("calc", "TestTriple", '\tif Double(3) != 6 {\n\t\tt.Fatal("Double(3)")\n\t}\n') });
+    const test = await judge(z.dir, { base: "HEAD^" });
+    expect([test.inventory?.missing, test.verdict.status, test.verdict.code]).toEqual([[], "unproven", "G2"]);
+    expect(test.gaps).toContain(gap(`calc/triple_${away}_test.go`));
+  });
+
   it("red is not judged", TG, async () => {
     const z = zoo(calc, { vitest: false });
     z.commit({ "calc/calc_test.go": goTest("calc", "TestDouble", '\tif Double(2) != 5 {\n\t\tt.Fatal("Double(2) != 5")\n\t}\n') });

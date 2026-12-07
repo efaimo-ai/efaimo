@@ -10,7 +10,7 @@ import { deafCause, deafHints, type Hints } from "./hints.js";
 import { diffLines, langOf, liveLines, mutantsFor, onlyInert, sameCode } from "./mutate.js";
 import { findMutmut, findStryker, loadReport, mutmutModule, mutmutName, mutmutProposed, mutmutReadable, onChangedLines, parseReport, runMutmut, runStryker, strykerRanges, type Proposed, type Reported } from "./engine.js";
 import { GreenError, runProc, type Proc } from "./proc.js";
-import { ADAPTERS, goTests, type Adapter, type FileResult, type RunReport } from "./runners.js";
+import { ADAPTERS, goTests, goUnbuilt, type Adapter, type FileResult, type RunReport } from "./runners.js";
 import { makeSandbox, type Sandbox } from "./sandbox.js";
 import { plant, readMarks, throwAt, trip, trippable, tripwireSpots } from "./tripwire.js";
 import { decide, exitCode, mutantEvidence, RULES, type CanaryEvidence, type Evidence, type RevClass, type Verdict } from "./verdict.js";
@@ -570,6 +570,16 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     const runEv = { exit: rep || run.code !== 0 ? run.code : null, passed: rep?.passed ?? 0, failed: rep?.failed ?? 0, timedOut: false, failedStep: run.failedStep };
     if (red || !rep) return finish({ bearable: true, run: runEv, changedTests: tests.length, missing: [], canary: null, reverse: null, mutants: null }, j);
 
+    // Go files this machine's build leaves out and a CI platform's takes in: a test there cannot run here and a mutant there
+    // does not compile, so they count toward no verdict, and a gap says where to judge them
+    const goFiles = adapter.id === "go" ? [...tests, ...sources].filter((f) => f.endsWith(".go")) : [];
+    const unbuilt = goFiles.length ? goUnbuilt(j.cwd, sb.root, step.args, goFiles, sb.envAt(check.runnerDir)) : { here: "", files: [] };
+    const off = new Set(unbuilt.files);
+    if (off.size) {
+      const it = off.size === 1 ? "it" : "them";
+      j.gaps.push(`${plural(off.size, "changed Go file")} ${off.size === 1 ? "is" : "are"} not built for ${unbuilt.here} with the check's build tags (${unbuilt.files.slice(0, 3).join(", ")}), so green left ${it} out of the verdict: judge ${it} again on a platform CI builds ${it} for`);
+    }
+
     // ---- inventory: every changed test file against the files the run collected
     const ran = (f: FileResult | undefined) => !!f && (f.passed + f.failed > 0 || !!f.loadError);
     // a Go test file that declares no test to run (helpers, TestMain, a suite's type, an Example with no output) takes its package's results
@@ -582,7 +592,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
       const sum = (k: "passed" | "failed" | "skipped") => peers.reduce((n, f) => n + f[k], 0);
       return peers.length ? { passed: sum("passed"), failed: sum("failed"), skipped: sum("skipped"), failures: [], loadError: peers.find((f) => f.loadError)?.loadError ?? null } : undefined;
     };
-    const missing = tests.filter((t) => !ran(resultOf(t)) && !(resultOf(t)?.skipped ?? 0));
+    const missing = tests.filter((t) => !off.has(t) && !ran(resultOf(t)) && !(resultOf(t)?.skipped ?? 0));
     const skippedOnly = tests.filter((t) => !ran(resultOf(t)) && (resultOf(t)?.skipped ?? 0) > 0);
     report.inventory = { changed: tests, missing: missing.map((f) => ({ file: f, tests: testCount(path.join(sb.root, f)) })), skippedOnly };
     if (skippedOnly.length) j.gaps.push(`${plural(skippedOnly.length, "changed test file")} ran with every test skipped: ${skippedOnly.join(", ")}`);
@@ -692,7 +702,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
 
     // ---- mutation: mutants on changed lines, from a report made elsewhere, StrykerJS run here, or green's own mutator.
     // An engine only proposes: a result counts once green has run that mutant alone with the check (V3 3-2).
-    const srcFiles = change.files.filter((f) => f.kind === "source" && f.status !== "D");
+    const srcFiles = change.files.filter((f) => f.kind === "source" && f.status !== "D" && !off.has(f.path));
     if (srcFiles.length && j.left() > 5000) {
       const read = (p: string) => j.read(p)?.toString("utf8") ?? null;
       const { added, removed } = changedLines(change, o.head, srcFiles, read);

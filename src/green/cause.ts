@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Check } from "./check.js";
 import type { Proc } from "./proc.js";
 import { keyLine } from "./hints.js";
-import { GO_VALUE, goTests, splitArgs } from "./runners.js";
+import { GO_VALUE, goTags, goTests, splitArgs } from "./runners.js";
 
 export interface Cause {
   /** one line for the step list: what was read, and what it says */
@@ -325,11 +325,11 @@ export async function explainMissing(
   } else if (runner === "go") {
     const args = check.runner!.args;
     const cut = args.findIndex((a) => a === "-args" || a === "--args");
-    const { flags, positionals } = splitArgs(cut < 0 ? args : args.slice(0, cut), GO_VALUE);
+    const { positionals } = splitArgs(cut < 0 ? args : args.slice(0, cut), GO_VALUE);
     const pats = positionals.length ? positionals : ["."];
     const module = /^module\s+"?([^\s"]+)/m.exec(readOr(at("go.mod")))?.[1] ?? null;
     // the build tags decide which files a package has, so the listing gets the check's
-    const tags = flags.flatMap((f, i) => (/^--?tags=/.test(f) ? [f] : /^--?tags$/.test(f) && flags[i + 1] ? [f, flags[i + 1]!] : []));
+    const tags = goTags(args);
     const reasons: Array<[string, string]> = [];
     const rel = (pkg: string) => (pkg ? `./${pkg}` : ".");
     const listed = new Map<string, Set<string> | null>();

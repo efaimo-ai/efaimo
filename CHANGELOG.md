@@ -24,7 +24,11 @@ All notable changes to efaimo are documented here. Format follows
   the function's zero values. Go lines take no tripwire yet, so a Go change
   never gets H3. When a changed test file never ran, the cause names the
   nested module it is in, the package patterns it is outside, or asks
-  `go test -list .` and names the build constraint that left it out.
+  `go test -list .` and names the build constraint that left it out. A
+  changed Go file that this machine's build leaves out and a CI platform's
+  build takes in (`_linux.go`, `//go:build darwin`), as `go list` says with
+  the check's tags, counts toward no verdict: its tests are not missing, it
+  takes no mutant, and a gap line says to judge it again where CI builds it.
 - The sandbox points `GOPATH`, `GOMODCACHE` and `GOCACHE` at their real
   folders, so a Go check finds the modules it downloaded with the network
   off.
