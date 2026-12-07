@@ -118,14 +118,15 @@ describe("green zoo: vitest", () => {
     expect([r.canary?.exit, r.canary?.asWrittenExit]).toEqual([1, 0]);
   });
 
-  it("H2 from || true, with the script line as its cause and a warning on that line", T, async () => {
-    const z = zoo({ "package.json": PKG("vitest run || true"), "src/a.ts": "export const a = 1;\n", "src/a.test.ts": `import { test, expect } from "vitest";\nimport { a } from "./a";\ntest("a", () => expect(a).toBe(1));\n` });
+  it("H2 from || exit 0, with the script line as its cause and a warning on that line", T, async () => {
+    // || exit 0, not || true: npm runs scripts with cmd.exe on Windows, which has no true unless Git usr/bin is on PATH
+    const z = zoo({ "package.json": PKG("vitest run || exit 0"), "src/a.ts": "export const a = 1;\n", "src/a.test.ts": `import { test, expect } from "vitest";\nimport { a } from "./a";\ntest("a", () => expect(a).toBe(1));\n` });
     z.commit({ "src/a.ts": "export const a = 2;\n", "src/a.test.ts": `import { test, expect } from "vitest";\nimport { a } from "./a";\ntest("a", () => expect(a).toBe(2));\n` });
     const r = await judge(z.dir);
     expect([r.verdict.code, r.canary?.asWrittenExit]).toEqual(["H2", 0]);
     expect(r.hints?.found.map((h) => [h.kind, h.file, h.line])).toEqual([["exit-swallowed", "package.json", 1]]);
-    expect(r.cause).toEqual({ step: { what: "package.json:1", result: '"test": "vitest run || true"' }, notes: ["package.json:1: || true replaces a failing exit code with that of true"], via: "hint" });
-    expect(githubAnnotations(r)).toContain("::warning file=package.json,line=1,title=green%3A exit-swallowed::|| true replaces a failing exit code with that of true");
+    expect(r.cause).toEqual({ step: { what: "package.json:1", result: '"test": "vitest run || exit 0"' }, notes: ["package.json:1: || exit replaces a failing exit code with 0"], via: "hint" });
+    expect(githubAnnotations(r)).toContain("::warning file=package.json,line=1,title=green%3A exit-swallowed::|| exit replaces a failing exit code with 0");
     expect(predicate(r).hints).toEqual({ read: 1, found: 1 });
   });
 
