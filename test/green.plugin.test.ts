@@ -1,0 +1,291 @@
+/**
+ * The Claude Code plugin in plugin/ and what it shares with the engine: the tree
+ * id its hooks write and the engine reads, the store both find, the hooks on the
+ * input Claude Code sends them, the launcher, the MCP tool, and the GitHub output.
+ */
+import { afterAll, describe, expect, it } from "vitest";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import { resolveChange, treeKey } from "../src/green/change.js";
+import { appendVerdict, storeDir, witnessFor } from "../src/green/store.js";
+import { githubAnnotations, githubSummary, predicate } from "../src/green/emit.js";
+import type { GreenReport } from "../src/green/green.js";
+import { buildMcpServer } from "../src/mcp/server.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const PLUGIN = path.join(here, "..", "plugin");
+const lib = await import(pathToFileURL(path.join(PLUGIN, "hooks", "lib.mjs")).href);
+
+const made: string[] = [];
+afterAll(() => {
+  for (const d of made) fs.rmSync(d, { recursive: true, force: true });
+});
+
+function repo(files: Record<string, string>) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "green-plugin-")));
+  made.push(dir);
+  const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...a], { cwd: dir, encoding: "utf8" });
+  git("init", "-q", "-b", "main");
+  for (const [p, body] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true });
+    fs.writeFileSync(path.join(dir, p), body);
+  }
+  git("add", "-A");
+  git("commit", "-qm", "base");
+  return dir;
+}
+
+const hook = (name: string, input: unknown) =>
+  spawnSync(process.execPath, [path.join(PLUGIN, "hooks", name)], { input: typeof input === "string" ? input : JSON.stringify(input), encoding: "utf8" });
+const engineKey = (dir: string) => treeKey(resolveChange(dir, { base: "HEAD" }));
+
+describe("the tree id and the store, shared by the engine and the hooks", () => {
+  it("the hook's tree id is the engine's, for a clean tree and one with changed, new and deleted files", () => {
+    const dir = repo({ "a.txt": "1\n", "b.txt": "2\n", "sub/c.txt": "3\n" });
+    const clean = lib.treeKey(dir);
+    expect(clean).toBe(engineKey(dir));
+    expect(treeKey(resolveChange(dir, { base: "HEAD", head: "HEAD" }))).toBe(clean);
+
+    fs.writeFileSync(path.join(dir, "a.txt"), "changed\n");
+    fs.rmSync(path.join(dir, "b.txt"));
+    fs.writeFileSync(path.join(dir, "sub", "new.txt"), "new\n");
+    const dirty = lib.treeKey(dir);
+    expect(dirty).toBe(engineKey(dir));
+    expect(dirty).not.toBe(clean);
+  });
+
+  it("both find the same store, under EFAIMO_GREEN_STORE and outside the checkout", () => {
+    const dir = repo({ "a.txt": "1\n" });
+    const s = storeDir(dir)!;
+    expect(lib.storeDir(dir)).toBe(s);
+    expect(s.startsWith(process.env.EFAIMO_GREEN_STORE!)).toBe(true);
+    expect(path.relative(dir, s).startsWith("..")).toBe(true);
+  });
+});
+
+describe("which shell commands ran tests", () => {
+  const cases: Array<[string, boolean]> = [
+    ["npm test", true],
+    ["npm run test -w @efaimo/core-finance", true],
+    ["pnpm -C efaimo test", true],
+    ["pnpm test:unit", true],
+    ["yarn workspace app test", true],
+    ["npx vitest run", true],
+    ["python -m pytest -q", true],
+    ["node --test test/", true],
+    ["go test ./...", true],
+    ["cargo nextest run", true],
+    ["FOO=1 pnpm exec jest", true],
+    ["cd efaimo && pnpm test 2>&1 | tail -5", true],
+    ["git status", false],
+    ["grep -rn vitest src", false],
+    ["npm install", false],
+    ["npm run build", false],
+    ["cat package.json | grep test", false],
+  ];
+  it.each(cases)("%s", (cmd, ran) => {
+    expect(lib.testRun(cmd, "/r") !== null).toBe(ran);
+  });
+  it("follows cd into a folder that exists, and stays put for one that does not", () => {
+    const real = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "green-cd-")));
+    made.push(real);
+    fs.mkdirSync(path.join(real, "sub"));
+    expect(lib.testRun("cd sub && npm test", real)).toEqual({ dir: path.join(real, "sub"), masked: false });
+    expect(lib.testRun("cd /no/such/dir && npm test", real).dir).toBe(real);
+  });
+
+  it("reads the commands Haiku ran in the 12-07 probes: a quoted Git Bash path, then an exit status a later command decides", () => {
+    const real = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "green cd ")));
+    made.push(real);
+    const bash = process.platform === "win32" ? real.replace(/^([A-Za-z]):/, (_, d: string) => "/" + d.toLowerCase()).split(path.sep).join("/") : real;
+    expect(lib.testRun(`cd "${bash}" && npm test 2>&1 | tail -n 40; echo "EXIT=\${PIPESTATUS[0]}"`, os.homedir())).toEqual({ dir: real, masked: true });
+    // and the second probe's: `;` hands the exit status to echo
+    expect(lib.testRun(`cd "${bash}" && npm test; echo "EXIT=$?"`, os.homedir())).toEqual({ dir: real, masked: true });
+  });
+
+  it.each([
+    ["npm test", false],
+    ["npm test && echo ok", false],
+    ["set -o pipefail; npm test | tail -5", false],
+    ["npm test;", false],
+    ["npm test | tail -5", true],
+    ["npm test || echo failed", true],
+    ["npm test\necho done", true],
+  ])("masked: %j is %s", (cmd, masked) => {
+    expect(lib.testRun(cmd, os.homedir()).masked).toBe(masked);
+  });
+});
+
+describe("the witness hook", () => {
+  it("writes one row per test run, by tree, with what the harness saw, and nothing for other commands", () => {
+    const dir = repo({ "package.json": "{}\n" });
+    const base = { session_id: "s1", cwd: dir, tool_name: "Bash" };
+    const runs = [
+      hook("witness.mjs", { ...base, hook_event_name: "PostToolUse", tool_input: { command: "npm test" }, tool_response: { stdout: "ok", stderr: "" } }),
+      hook("witness.mjs", { ...base, hook_event_name: "PostToolUseFailure", tool_input: { command: "npm test" }, error: "Exit code 1\n1 failing" }),
+      hook("witness.mjs", { ...base, hook_event_name: "PostToolUse", tool_input: { command: "git status" }, tool_response: {} }),
+      hook("witness.mjs", { ...base, hook_event_name: "PostToolUse", tool_input: { command: "npm test", run_in_background: true }, tool_response: {} }),
+      hook("witness.mjs", "not json"),
+    ];
+    for (const r of runs) expect([r.status, r.stdout]).toEqual([0, ""]);
+    const rows = fs.readFileSync(path.join(storeDir(dir)!, "witness.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(rows.map((w) => [w.session, w.cmd, w.dir, w.ok, w.exit])).toEqual([
+      ["s1", "npm test", "", true, 0],
+      ["s1", "npm test", "", false, 1],
+    ]);
+    expect(witnessFor(dir, engineKey(dir))).toEqual({ runs: 2, ok: 1, failed: 1, masked: 0, last: { at: rows[1].at, cmd: "npm test", ok: false } });
+    // a tree nobody ran tests on, in a store a hook has written to
+    expect(witnessFor(dir, "0".repeat(64))).toEqual({ runs: 0, ok: 0, failed: 0, masked: 0, last: null });
+  });
+
+  it("leaves witness null where no hook ever wrote", () => {
+    const dir = repo({ "a.txt": "1\n" });
+    expect(witnessFor(dir, engineKey(dir))).toBeNull();
+  });
+});
+
+describe("the stop hook", () => {
+  const verdictFor = (tree: string): GreenReport =>
+    ({ change: { tree, base: "b".repeat(40) }, verdict: { status: "decorative", code: "D1", rule: "d1-empty@1", level: 2, reason: "npm test passed, but none of its 1 changed test file ran" }, replay: "r1" }) as unknown as GreenReport;
+
+  it("says once per tree what green knows, only to a session that ran tests here, and never blocks", () => {
+    const dir = repo({ "package.json": "{}\n" });
+    const stop = (session: string, extra: object = {}) => hook("stop.mjs", { hook_event_name: "Stop", session_id: session, cwd: dir, stop_hook_active: false, ...extra });
+    const said = (r: ReturnType<typeof stop>) => (r.stdout ? (JSON.parse(r.stdout).systemMessage as string) : "");
+
+    expect(said(stop("s1"))).toBe("");
+    hook("witness.mjs", { session_id: "s1", cwd: dir, tool_name: "Bash", hook_event_name: "PostToolUse", tool_input: { command: "npm test" }, tool_response: {} });
+    expect(said(stop("s1"))).toMatch(/^green: tests passed on this tree \(npm test\), and nothing has tried to make them fail yet/);
+    expect(said(stop("s1"))).toBe("");
+    expect(said(stop("s2"))).toBe("");
+
+    appendVerdict(dir, verdictFor(engineKey(dir)));
+    const r = stop("s1");
+    expect(said(r)).toMatch(/^green: D1 decorative for this tree, judged \d\d:\d\d UTC\. npm test passed, but none/);
+    expect(JSON.parse(r.stdout)).not.toHaveProperty("decision");
+    appendVerdict(dir, { ...verdictFor(engineKey(dir)), replay: "r2" } as GreenReport);
+    expect(said(stop("s1", { stop_hook_active: true }))).toBe("");
+
+    // the tree moved on and nobody has run or judged it
+    fs.writeFileSync(path.join(dir, "new.txt"), "x\n");
+    expect(said(stop("s1"))).toBe("");
+    expect(hook("stop.mjs", "{").status).toBe(0);
+  });
+});
+
+describe("the launcher", () => {
+  it("passes every argument to the CLI it picks and returns its exit code", () => {
+    const fake = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "green-cli-")), "cli.mjs");
+    made.push(path.dirname(fake));
+    fs.writeFileSync(fake, "console.log(JSON.stringify(process.argv.slice(2)));\nprocess.exit(3);\n");
+    const r = spawnSync(process.execPath, [path.join(PLUGIN, "scripts", "efaimo.mjs"), "green", "--cmd", "npm test", "--base", "HEAD^"], { env: { ...process.env, EFAIMO_CLI: fake }, encoding: "utf8" });
+    expect([r.status, JSON.parse(r.stdout)]).toEqual([3, ["green", "--cmd", "npm test", "--base", "HEAD^"]]);
+  });
+});
+
+describe("the plugin manifest", () => {
+  const read = (p: string) => JSON.parse(fs.readFileSync(path.join(PLUGIN, p), "utf8"));
+
+  it("carries the CLI's version, because the launcher runs efaimo@<that version> when installed", () => {
+    expect(read(".claude-plugin/plugin.json").version).toBe(JSON.parse(fs.readFileSync(path.join(here, "..", "package.json"), "utf8")).version);
+  });
+
+  it("names only files that exist, for every hook and the MCP server", () => {
+    const commands: string[] = Object.values(read("hooks/hooks.json").hooks as Record<string, Array<{ hooks: Array<{ command: string }> }>>).flatMap((m) => m.flatMap((x) => x.hooks.map((h) => h.command)));
+    expect(commands.length).toBe(3);
+    const mcp = read(".mcp.json").mcpServers.efaimo;
+    for (const ref of [...commands, ...mcp.args]) {
+      for (const m of String(ref).matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^"\s]+)/g)) expect(fs.existsSync(path.join(PLUGIN, m[1]!)), m[1]).toBe(true);
+    }
+    expect(mcp.args.slice(1)).toEqual(["mcp", "--green"]);
+  });
+});
+
+describe("efaimo mcp --green", () => {
+  async function client(green: boolean): Promise<Client> {
+    const [c, s] = InMemoryTransport.createLinkedPair();
+    await buildMcpServer({ green }).connect(s);
+    const cl = new Client({ name: "test", version: "0" }, { capabilities: {} });
+    await cl.connect(c);
+    return cl;
+  }
+
+  it("adds efaimo_green_check only when asked, and says it is not read-only", async () => {
+    const off = await client(false);
+    expect((await off.listTools()).tools.map((t) => t.name)).not.toContain("efaimo_green_check");
+    await off.close();
+    const on = await client(true);
+    const t = (await on.listTools()).tools.find((x) => x.name === "efaimo_green_check")!;
+    expect([t.annotations?.readOnlyHint, t.annotations?.destructiveHint, t.inputSchema.required]).toEqual([false, false, ["path"]]);
+    await on.close();
+  });
+
+  it("reports a path outside git, and a budget below the floor, as tool errors", async () => {
+    const cl = await client(true);
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "green-nogit-"));
+    made.push(outside);
+    const r = await cl.callTool({ name: "efaimo_green_check", arguments: { path: outside } });
+    expect(r.isError).toBe(true);
+    expect((r.content as Array<{ text: string }>)[0]!.text).toMatch(/not inside a git repository/);
+    expect((await cl.callTool({ name: "efaimo_green_check", arguments: { path: outside, budget_seconds: 5 } })).isError).toBe(true);
+    await cl.close();
+  });
+});
+
+describe("GitHub output and the predicate", () => {
+  const report = (over: Partial<GreenReport>): GreenReport =>
+    ({
+      schema: "efaimo.green/0",
+      rules: "green-levels@0",
+      change: { base: "a".repeat(40), head: "b".repeat(40), dirty: false, baseWhy: "--base", tree: "c".repeat(64), tests: [], deletedTests: [], sources: [], config: [], other: 0 },
+      check: { label: "npm test", script: "vitest run", dir: "", runner: "vitest", version: "4.0.0", wrapped: false, asWritten: "vitest run" },
+      run: { exit: 0, passed: 3, failed: 0, skipped: 0, files: 1, ms: 900, failedStep: null, timedOut: false, tail: null },
+      inventory: null,
+      canary: null,
+      cause: null,
+      reverse: null,
+      mutate: null,
+      verdict: { status: "load-bearing", code: "G3", rule: "g3-rev-assert@1", level: 3, reason: "the change's tests fail on the base" },
+      gaps: [],
+      replay: "d".repeat(64),
+      witness: { runs: 1, ok: 1, failed: 0, masked: 0, last: { at: "2026-12-07T04:00:00.000Z", cmd: "npm test", ok: true } },
+      cache: null,
+      ms: 1234,
+      ...over,
+    }) as GreenReport;
+
+  it("annotates each changed test file that never ran, escaping what a workflow command would read as syntax", () => {
+    const r = report({
+      verdict: { status: "decorative", code: "D1", rule: "d1-empty@1", level: 2, reason: "100% green, 0 run" },
+      inventory: { changed: ["apps/b,1:x.test.ts"], missing: [{ file: "apps/b,1:x.test.ts", tests: 2 }], skippedOnly: [] },
+    });
+    expect(githubAnnotations(r)).toEqual([
+      "::error title=green D1 decorative::100%25 green, 0 run",
+      "::error file=apps/b%2C1%3Ax.test.ts,title=green D1%3A never ran::apps/b,1:x.test.ts changed, and npm test never ran its 2 tests",
+    ]);
+  });
+
+  it("puts a warning on each changed line whose mutant survived, and a notice on a load-bearing green", () => {
+    const open = report({
+      verdict: { status: "open", code: "G2", rule: null, level: 2, reason: "nothing made it fail" },
+      mutate: { eligible: 2, ran: [{ at: "src/a.ts:12", op: "int", result: "survived" }, { at: "src/b.ts:3", op: "bool", result: "load_error" }], skipped: {}, sane: true, ms: 10 },
+    });
+    expect(githubAnnotations(open)).toEqual([
+      "::warning title=green G2 open::nothing made it fail",
+      "::warning file=src/a.ts,line=12,title=green%3A mutant survived::changing this line (int) left npm test green",
+    ]);
+    expect(githubAnnotations(report({}))).toEqual(["::notice title=green G3 load-bearing::the change's tests fail on the base"]);
+    expect(githubSummary(report({}))).toMatch(/^### efaimo green: G3 load-bearing\n/);
+  });
+
+  it("writes a predicate with no clock in it, so the same inputs give the same bytes", () => {
+    const p = JSON.stringify(predicate(report({})));
+    expect(p).toBe(JSON.stringify(predicate(report({ ms: 99 }))));
+    expect(p).not.toMatch(/\d{4}-\d\d-\d\dT\d\d:/);
+    expect(JSON.parse(p)).toMatchObject({ verdict: { code: "G3", level: 3 }, witness: { runs: 1, ok: 1, failed: 0, masked: 0 }, fromCache: false, replay: "d".repeat(64) });
+  });
+});

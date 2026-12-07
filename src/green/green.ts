@@ -1,0 +1,642 @@
+import { createHash, randomBytes } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { git, gitBytes, isHarness, overlayBlobs, resolveChange, short, treeKey, type Change, type ChangedFile } from "./change.js";
+import { appendVerdict, cacheable, cacheKey, readCache, witnessFor, writeCache, type Witness } from "./store.js";
+import { VERSION } from "../version.js";
+import { resolveCheck, type Check, type RunnerStep } from "./check.js";
+import { explainMissing } from "./cause.js";
+import { diffLines, mutantsFor, onlyInert } from "./mutate.js";
+import { GreenError, runProc, type Proc } from "./proc.js";
+import { ADAPTERS, type Adapter, type FileResult, type RunReport } from "./runners.js";
+import { makeSandbox, type Sandbox } from "./sandbox.js";
+import { decide, exitCode, RULES, type CanaryEvidence, type Evidence, type RevClass, type Verdict } from "./verdict.js";
+
+export interface GreenOptions {
+  cwd: string;
+  base?: string;
+  head?: string;
+  cmd?: string;
+  budgetMs: number;
+  network: boolean;
+  /** caps mutants per change */
+  mutants: number;
+  /** false: judge again even when the same tree, check and engine were judged before */
+  cache?: boolean;
+  ui?: GreenUi;
+}
+
+/** What the terminal shows while the probes run. The JSON report does not need it. */
+export interface GreenUi {
+  header(r: GreenReport): void;
+  step(name: string, what: string): void;
+  result(text: string, tone?: "red" | "amber" | "dim"): void;
+}
+
+export interface Spot {
+  folder: string;
+  file: string;
+  control: boolean;
+  result: "failed" | "passed" | "uncollected" | "broken";
+}
+
+export interface GreenReport {
+  schema: "efaimo.green/0";
+  rules: string;
+  change: {
+    base: string;
+    head: string;
+    dirty: boolean;
+    baseWhy: string;
+    /** the judged tree's content id (change.ts treeKey), where verdicts and witnessed runs meet */
+    tree: string;
+    tests: string[];
+    deletedTests: string[];
+    sources: string[];
+    config: string[];
+    other: number;
+  };
+  check: { label: string; script: string; dir: string; runner: string | null; version: string | null; wrapped: boolean; asWritten: string } | null;
+  run: { exit: number | null; passed: number; failed: number; skipped: number; files: number; ms: number; failedStep: string | null; timedOut: boolean; tail: string | null } | null;
+  inventory: { changed: string[]; missing: Array<{ file: string; tests: number }>; skippedOnly: string[] } | null;
+  canary: { spots: Spot[]; exit: number | null; asWrittenExit: number | null; ms: number } | null;
+  cause: { step: { what: string; result: string } | null; notes: string[] } | null;
+  reverse: { files: number; cls: RevClass; stable: boolean; first: string | null; ms: number } | null;
+  mutate: { eligible: number; ran: Array<{ at: string; op: string; result: string; by?: string }>; skipped: Record<string, number>; sane: boolean; ms: number } | null;
+  verdict: Verdict & { reason: string };
+  gaps: string[];
+  replay: string;
+  /** the agent's own test runs on this tree, as a harness hook saw them (G2 evidence); null when no hook writes here */
+  witness: Witness | null;
+  /** hit: this report was judged before and read back; `ms` is then the original time to verdict */
+  cache: { key: string; hit: boolean; at: string | null; ms: number | null } | null;
+  ms: number;
+}
+
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const secs = (ms: number) => (ms / 1000).toFixed(1) + "s";
+
+// What an error looks like, by runner output. From the probe harness, where these classified 337 runs.
+const LOAD_STRICT = /SyntaxError|ERR_MODULE_NOT_FOUND|Cannot find module|Cannot find package|does not provide an export named|Failed to load url|Failed to resolve import|Transform failed|ENOENT|ModuleNotFoundError|ImportError/;
+const LOAD_SYMBOL = /is not a function|is not a constructor|ReferenceError|is not defined\b|NameError|AttributeError/;
+const MASKED = /Cannot find module|ERR_MODULE_NOT_FOUND|does not provide an export named|SyntaxError:/;
+const ASSERT = /AssertionError|ERR_ASSERTION|^E?\s*assert\b|expected .* to (be|equal|have|match|throw|contain|deeply)|Expected:|toBe|toEqual/i;
+
+function classify(rep: RunReport | null, p: { code: number | null; out: string; timedOut: boolean }): { cls: RevClass; first: string | null; strict: boolean } {
+  if (p.timedOut) return { cls: "timeout", first: null, strict: false };
+  if (!rep) return { cls: LOAD_STRICT.test(p.out) ? "load" : "runtime", first: p.out.split("\n").find((l) => /Error/.test(l))?.trim().slice(0, 200) ?? null, strict: LOAD_STRICT.test(p.out) };
+  // the runner found none of the files it was given: nothing ran, whatever the exit code says
+  if (rep.files.size === 0) return { cls: "no_tests", first: null, strict: false };
+  for (const [file, f] of rep.files) {
+    const a = f.failures[0];
+    if (a) {
+      const head = a.msg.split("\n")[0] ?? "";
+      const first = `${a.name}: ${head}`.slice(0, 200);
+      if (ASSERT.test(head) && MASKED.test(a.msg)) return { cls: "load", first, strict: true };
+      if (ASSERT.test(head)) return { cls: "assert", first, strict: false };
+      if (LOAD_STRICT.test(a.msg) || LOAD_SYMBOL.test(head)) return { cls: "load", first, strict: LOAD_STRICT.test(a.msg) };
+      return { cls: "runtime", first, strict: false };
+    }
+    if (f.loadError) return { cls: "load", first: `${file}: ${f.loadError.split("\n")[0]}`.slice(0, 200), strict: LOAD_STRICT.test(f.loadError) };
+  }
+  if (p.code !== 0) return { cls: "runtime", first: p.out.trim().split("\n").slice(-1)[0]?.slice(0, 200) ?? null, strict: false };
+  return { cls: rep.passed > 0 ? "pass" : "no_tests", first: null, strict: false };
+}
+
+function merge(a: RunReport | null, b: RunReport): RunReport {
+  if (!a) return b;
+  const files = new Map(a.files);
+  for (const [k, v] of b.files) {
+    const o = files.get(k);
+    files.set(k, o ? { passed: o.passed + v.passed, failed: o.failed + v.failed, skipped: o.skipped + v.skipped, failures: [...o.failures, ...v.failures], loadError: o.loadError ?? v.loadError } : v);
+  }
+  return { files, passed: a.passed + b.passed, failed: a.failed + b.failed, skipped: a.skipped + b.skipped };
+}
+
+interface Exec {
+  rep: RunReport | null;
+  code: number | null;
+  failedStep: string | null;
+  timedOut: boolean;
+  out: string;
+  ms: number;
+}
+
+class Judge {
+  readonly t0 = performance.now();
+  readonly gaps: string[] = [];
+  constructor(
+    readonly o: GreenOptions,
+    readonly change: Change,
+    readonly sb: Sandbox,
+    readonly check: Check,
+    readonly adapter: Adapter,
+  ) {}
+
+  left(): number {
+    return this.o.budgetMs - (performance.now() - this.t0);
+  }
+
+  /** where the runner runs: the check's package, or the workspace package its script hands the test to */
+  get cwd(): string {
+    return path.join(this.sb.root, this.check.runnerDir);
+  }
+
+  /** The check's steps in order, every runner step owned and reporting; `files` narrows the runners to those test files. */
+  async exec(files?: string[]): Promise<Exec> {
+    const t = performance.now();
+    let rep: RunReport | null = null;
+    let code: number | null = 0;
+    let out = "";
+    for (const s of this.check.steps) {
+      const timeoutMs = Math.max(1000, this.left());
+      const cwd = path.join(this.sb.root, s.dir);
+      if (s.kind === "shell") {
+        const p = await runProc(s.text, [], { cwd, env: this.sb.envAt(s.dir), shell: true, timeoutMs });
+        out += p.out;
+        if (p.timedOut) return { rep, code: null, failedStep: s.text, timedOut: true, out, ms: performance.now() - t };
+        if (s.must && p.code !== 0) return { rep, code: p.code, failedStep: s.text, timedOut: false, out, ms: performance.now() - t };
+        continue;
+      }
+      // each runner gets the given test files that are in its own package, as paths from where it runs
+      const mine = files?.filter((f) => !s.dir || f.startsWith(s.dir + "/")).map((f) => path.posix.relative(s.dir, f));
+      if (mine && !mine.length) continue;
+      const inv = this.adapter.invoke(s.step, cwd, this.sb.scratch, this.change.root, mine);
+      fs.rmSync(inv.report, { force: true });
+      const p = await runProc(inv.cmd, inv.args, { cwd, env: this.sb.envAt(s.dir, inv.env), timeoutMs });
+      out += p.out;
+      if (p.timedOut) return { rep, code: null, failedStep: null, timedOut: true, out, ms: performance.now() - t };
+      const r = this.adapter.read(inv.report, this.sb.root);
+      if (r) rep = merge(rep, r);
+      if (p.code !== 0 && code === 0) code = p.code;
+      if (!r && p.code === 0) this.gaps.push(`${s.step.runner} exited 0 and wrote no report`);
+    }
+    return { rep, code, failedStep: null, timedOut: false, out, ms: performance.now() - t };
+  }
+
+  /** The check as a person runs it (`npm test`, or the --cmd text), through a shell, for its exit code alone. */
+  async asWritten(): Promise<Proc> {
+    const home = path.join(this.sb.root, this.check.dir);
+    return runProc(this.check.label, [], { cwd: home, env: this.sb.envAt(this.check.dir), shell: true, timeoutMs: Math.max(1000, this.left()) });
+  }
+
+  read(p: string): Buffer | null {
+    try {
+      return fs.readFileSync(path.join(this.sb.root, p));
+    } catch {
+      return null;
+    }
+  }
+
+  /** Puts files into the sandbox (null deletes) and returns a function that puts back what was there. */
+  swap(files: Map<string, Buffer | null>): () => void {
+    const before = new Map<string, Buffer | null>();
+    for (const [p, data] of files) {
+      before.set(p, this.read(p));
+      const abs = path.join(this.sb.root, p);
+      if (data === null) fs.rmSync(abs, { force: true });
+      else {
+        fs.mkdirSync(path.dirname(abs), { recursive: true });
+        fs.writeFileSync(abs, data);
+      }
+    }
+    return () => {
+      for (const [p, data] of before) {
+        const abs = path.join(this.sb.root, p);
+        if (data === null) fs.rmSync(abs, { force: true });
+        else fs.writeFileSync(abs, data);
+      }
+    };
+  }
+}
+
+/** Source files the given test files import by a relative path, resolved the way TypeScript and bundlers do. */
+export function importedBy(root: string, tests: string[]): Set<string> {
+  const out = new Set<string>();
+  const exists = (p: string) => {
+    try {
+      return fs.statSync(path.join(root, p)).isFile();
+    } catch {
+      return false;
+    }
+  };
+  for (const t of tests) {
+    let text: string;
+    try {
+      text = fs.readFileSync(path.join(root, t), "utf8");
+    } catch {
+      continue;
+    }
+    if (t.endsWith(".py")) {
+      // `from pkg.calc import x`, `import pkg.calc`, `from .calc import x`: a module under the root, src/ or the test's folder
+      for (const m of text.matchAll(/^\s*(?:from\s+(\.*)([\w.]*)\s+import\b|import\s+([\w.]+))/gm)) {
+        const dots = m[1] ?? "";
+        const mod = (m[2] ?? m[3] ?? "").split(".").filter(Boolean).join("/");
+        let bases = ["", "src"];
+        if (dots) {
+          let d = path.posix.dirname(t);
+          for (let k = 1; k < dots.length; k++) d = path.posix.dirname(d);
+          bases = [d === "." ? "" : d];
+        }
+        for (const b of bases) {
+          const hit = [`${mod}.py`, `${mod}/__init__.py`].map((x) => path.posix.join(b, x)).find((x) => mod && exists(x));
+          if (hit) out.add(hit);
+        }
+      }
+      continue;
+    }
+    for (const m of text.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)["'](\.{1,2}\/[^"']+)["']/gm)) {
+      const spec = path.posix.normalize(path.posix.join(path.posix.dirname(t), m[1]!));
+      const stem = spec.replace(/\.(m?js|cjs|jsx)$/, "");
+      const cands = [spec, ...[".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", "/index.ts", "/index.tsx", "/index.js"].map((e) => stem + e)];
+      const hit = cands.find(exists);
+      if (hit) out.add(hit);
+    }
+  }
+  return out;
+}
+
+/**
+ * Changed lines per file: the -U0 diff from the base, plus every line of a new
+ * file git does not track yet (a working-tree diff leaves untracked files out).
+ */
+function changedLines(change: Change, head: string | undefined, files: ChangedFile[], read: (p: string) => string | null) {
+  const range = head ? [change.base, change.headCommit] : [change.base];
+  const d = files.length ? diffLines(git(change.root, ["diff", "-U0", "--no-renames", "--no-color", ...range, "--", ...files.map((f) => f.path)])) : { added: new Map<string, number[]>(), removed: new Map<string, number[]>() };
+  for (const f of files) {
+    if (f.status !== "A" || d.added.has(f.path)) continue;
+    const text = read(f.path);
+    if (text !== null) d.added.set(f.path, Array.from({ length: text.split("\n").length }, (_, i) => i + 1));
+  }
+  return d;
+}
+
+/** The nearest folder at or above `p` that holds a package.json, or "" for the root. */
+function pkgOf(root: string, p: string): string {
+  for (let d = path.posix.dirname(p); d !== "." && d !== "/"; d = path.posix.dirname(d)) if (fs.existsSync(path.join(root, d, "package.json"))) return d;
+  return "";
+}
+
+function testCount(abs: string): number {
+  try {
+    return (fs.readFileSync(abs, "utf8").match(/^\s*(it|test)(\.(each|concurrent|only)\b[^(]*)?\s*\(|^\s*(async\s+)?def\s+test_/gm) ?? []).length;
+  } catch {
+    return 0;
+  }
+}
+
+/** sha256 of what decides a verdict: the rules, both trees, the check and the runner. Same inputs, same id. */
+function replayId(change: Change, check: Check | null, version: string | null): string {
+  const tree = (ref: string) => git(change.root, ["rev-parse", ref + "^{tree}"]).trim();
+  const overlay = change.dirty ? overlayBlobs(change.root, change.overlay) : [];
+  const input = [RULES, tree(change.base), tree(change.headCommit), overlay, check?.label ?? null, check?.asWritten ?? null, check?.runner?.runner ?? null, version];
+  return createHash("sha256").update(JSON.stringify(input)).digest("hex");
+}
+
+function reasonFor(v: Verdict, r: GreenReport): string {
+  const label = r.check?.label ?? "the check";
+  const inv = r.inventory;
+  switch (v.code) {
+    case "D1":
+      if (r.run && r.run.passed === 0) return `${label} passed with 0 tests`;
+      return inv!.missing.length === inv!.changed.length
+        ? `${label} passed, but none of its ${plural(inv!.changed.length, "changed test file")} ran`
+        : `${label} passed, but ${inv!.missing.length} of its ${inv!.changed.length} changed test files never ran`;
+    case "D2":
+      return r.canary!.spots.some((s) => s.result === "passed") ? `${label} reported a planted failing test as passing` : `a planted failing test did not turn ${label} red`;
+    case "D4":
+      return `the change's tests also pass on the base, and all ${r.mutate!.ran.filter((m) => m.result === "survived").length} mutants on its changed lines survived`;
+    case "G3":
+      if (v.rule?.startsWith("g3-rev")) return `the change's tests fail on the base, on an assertion, twice, and pass on the change`;
+      {
+        const k = r.mutate!.ran.find((m) => m.result === "killed")!;
+        return `${label} caught a mutant on a changed line (${k.at}, ${k.op})`;
+      }
+    default:
+      break;
+  }
+  if (v.status === "nothing to bear") return "only documentation, pictures or comments changed";
+  if (v.status === "red") return r.run?.failedStep ? `${r.run.failedStep} failed before the tests ran` : `${label} fails (${plural(r.run?.failed ?? 0, "failed test")}); green judges greens`;
+  if (v.status === "unjudged") return r.gaps[0] ?? "the check could not be judged";
+  const why = !r.canary || !r.canary.spots.some((s) => s.result === "failed")
+    ? "no planted failure was collected, so it is unknown whether it can fail"
+    : r.reverse?.cls === "load"
+      ? "the change's tests do not load on the base, and no mutant on its changed lines was caught"
+      : r.mutate && r.mutate.ran.length
+        ? `${plural(r.mutate.ran.filter((m) => m.result === "survived").length, "mutant")} on changed lines survived, none was caught`
+        : "nothing has made it fail on purpose yet";
+  return `${label} ran ${plural(r.run?.passed ?? 0, "test")} and can fail, but ${why}`;
+}
+
+export async function runGreen(o: GreenOptions): Promise<GreenReport> {
+  const t0 = performance.now();
+  const ui = o.ui;
+  const change = resolveChange(o.cwd, { base: o.base, head: o.head });
+  const live = change.files.filter((f) => f.status !== "D");
+  const of = (k: ChangedFile["kind"]) => live.filter((f) => f.kind === k).map((f) => f.path);
+  const tests = of("test");
+  const sources = of("source");
+  const report: GreenReport = {
+    schema: "efaimo.green/0",
+    rules: RULES,
+    change: {
+      base: change.base,
+      head: o.head ? change.headCommit : change.dirty ? "working tree" : change.headCommit,
+      dirty: change.dirty,
+      baseWhy: change.baseWhy,
+      tree: treeKey(change),
+      tests,
+      deletedTests: change.files.filter((f) => f.status === "D" && f.kind === "test").map((f) => f.path),
+      sources,
+      config: of("config"),
+      other: live.filter((f) => f.kind === "other").length,
+    },
+    check: null,
+    run: null,
+    inventory: null,
+    canary: null,
+    cause: null,
+    reverse: null,
+    mutate: null,
+    verdict: { status: "unjudged", code: null, rule: null, level: 0, reason: "" },
+    gaps: [],
+    replay: "",
+    witness: null,
+    cache: null,
+    ms: 0,
+  };
+  report.witness = witnessFor(change.root, report.change.tree);
+  const finish = (ev: Evidence, j: Judge | null): GreenReport => {
+    if (j) report.gaps.push(...j.gaps);
+    const v = decide(ev);
+    report.verdict = { ...v, reason: reasonFor(v, report) };
+    report.ms = Math.round(performance.now() - t0);
+    if (report.cache && cacheable(report)) writeCache(change.root, report.cache.key, report);
+    appendVerdict(change.root, report);
+    return report;
+  };
+  const witnessed = (r: GreenReport) => {
+    const w = r.witness;
+    if (!w) return;
+    ui?.step("witness", "the agent's runs here");
+    ui?.result(
+      w.runs
+        ? `${plural(w.runs, "run")}, ${w.failed ? `${w.failed} failed` : "all exit 0"}${w.masked ? `, ${w.masked} with the exit status of a later command` : ""} · last ${w.last!.cmd.slice(0, 40)}`
+        : "none on this tree",
+      w.runs && !w.failed && !w.masked ? undefined : "dim",
+    );
+  };
+
+  // nothing to bear: no test, support or configuration file changed, and every changed source line is a comment
+  // configuration always can; a test, support or source file can unless every line it changed is a comment or blank
+  let bearable = change.files.some((f) => f.kind === "config");
+  const srcs = change.files.filter((f) => f.kind === "test" || f.kind === "support" || f.kind === "source");
+  if (!bearable && srcs.length) {
+    const headRef = o.head ? change.headCommit : null;
+    const text = (ref: string | null, p: string): string | null => {
+      if (ref) return gitBytes(change.root, ["show", `${ref}:${p}`])?.toString("utf8") ?? null;
+      try {
+        return fs.readFileSync(path.join(change.root, p), "utf8");
+      } catch {
+        return null;
+      }
+    };
+    const d = changedLines(change, o.head, srcs, (p) => text(headRef, p));
+    bearable = !onlyInert([
+      ...[...d.added].map(([p, lines]) => ({ text: text(headRef, p) ?? "", lines, python: p.endsWith(".py") })),
+      ...[...d.removed].map(([p, lines]) => ({ text: text(change.base, p) ?? "", lines, python: p.endsWith(".py") })),
+    ]);
+  }
+  if (!bearable) {
+    report.replay = replayId(change, null, null);
+    ui?.header(report);
+    return finish({ bearable: false, run: null, changedTests: 0, missing: [], canary: null, reverse: null, mutants: null }, null);
+  }
+
+  const sb = makeSandbox(change, { network: o.network });
+  try {
+    const rel = path.relative(change.root, fs.realpathSync(o.cwd)).split(path.sep).join("/");
+    const check = resolveCheck(sb.root, rel.startsWith("..") ? "" : rel, o.cmd);
+    const step: RunnerStep | null = check.runner;
+    const adapter = step ? ADAPTERS[step.runner] : null;
+    const version = step && adapter ? adapter.version(path.join(sb.root, check.runnerDir), step, change.root) : null;
+    report.check = { label: check.label, script: check.script, dir: check.dir, runner: step?.runner ?? null, version, wrapped: check.wrapped, asWritten: check.asWritten };
+    report.replay = replayId(change, check, version);
+    report.cache = { key: cacheKey(report.replay, { engine: VERSION, budgetMs: o.budgetMs, mutants: o.mutants, network: o.network }), hit: false, at: null, ms: null };
+    const hit = o.cache === false ? null : readCache(change.root, report.cache.key);
+    if (hit) {
+      const r: GreenReport = { ...hit.report, witness: report.witness, cache: { key: report.cache.key, hit: true, at: hit.at, ms: hit.report.ms }, ms: Math.round(performance.now() - t0) };
+      ui?.header(r);
+      witnessed(r);
+      ui?.step("cache", "judged before");
+      ui?.result(`same tree, check and engine · ${hit.at.slice(0, 16).replace("T", " ")} UTC · --no-cache judges again`, "dim");
+      return r;
+    }
+    ui?.header(report);
+    witnessed(report);
+    if (!step || !adapter) {
+      report.gaps.push(`${check.label} runs \`${check.asWritten}\`, and green reads vitest, jest, node --test and pytest`);
+      return finish({ bearable: true, run: null, changedTests: tests.length, missing: [], canary: null, reverse: null, mutants: null }, null);
+    }
+    if (!version) {
+      report.gaps.push(`${step.runner} is not installed for ${check.runnerDir || "the repository root"}; install the dependencies first`);
+      return finish({ bearable: true, run: null, changedTests: tests.length, missing: [], canary: null, reverse: null, mutants: null }, null);
+    }
+    const j = new Judge(o, change, sb, check, adapter);
+
+    // ---- run: the check as the change has it, owned, with a machine report
+    ui?.step("run", check.label);
+    const run = await j.exec();
+    const rep = run.rep;
+    report.run = {
+      exit: run.code,
+      passed: rep?.passed ?? 0,
+      failed: rep?.failed ?? 0,
+      skipped: rep?.skipped ?? 0,
+      files: rep ? [...rep.files.values()].filter((f) => f.passed + f.failed > 0 || f.loadError).length : 0,
+      ms: Math.round(run.ms),
+      failedStep: run.failedStep,
+      timedOut: run.timedOut,
+      tail: run.code === 0 ? null : run.out.trim().split("\n").slice(-6).join("\n").slice(-800),
+    };
+    if (run.timedOut) {
+      ui?.result(`timed out after ${secs(run.ms)}`, "red");
+      j.gaps.push(`the check did not finish inside the ${secs(o.budgetMs)} budget`);
+      return finish({ bearable: true, run: { ...report.run, failedStep: null, timedOut: true }, changedTests: tests.length, missing: [], canary: null, reverse: null, mutants: null }, j);
+    }
+    if (!rep && run.code === 0 && !run.failedStep) j.gaps.push(`${step.runner} wrote no report`);
+    const red = run.failedStep !== null || run.code !== 0 || (rep?.failed ?? 0) > 0;
+    ui?.result(
+      (run.failedStep ? `${run.failedStep} exit ${run.code}` : `exit ${run.code} · ${rep?.passed ?? 0} passed${rep?.failed ? `, ${rep.failed} failed` : ""} in ${plural(report.run.files, "file")}`) +
+        ` · ${secs(run.ms)}`,
+      red ? "red" : undefined,
+    );
+    const runEv = { exit: rep || run.code !== 0 ? run.code : null, passed: rep?.passed ?? 0, failed: rep?.failed ?? 0, timedOut: false, failedStep: run.failedStep };
+    if (red || !rep) return finish({ bearable: true, run: runEv, changedTests: tests.length, missing: [], canary: null, reverse: null, mutants: null }, j);
+
+    // ---- inventory: every changed test file against the files the run collected
+    const ran = (f: FileResult | undefined) => !!f && (f.passed + f.failed > 0 || !!f.loadError);
+    const missing = tests.filter((t) => !ran(rep.files.get(t)) && !(rep.files.get(t)?.skipped ?? 0));
+    const skippedOnly = tests.filter((t) => !ran(rep.files.get(t)) && (rep.files.get(t)?.skipped ?? 0) > 0);
+    report.inventory = { changed: tests, missing: missing.map((f) => ({ file: f, tests: testCount(path.join(sb.root, f)) })), skippedOnly };
+    if (skippedOnly.length) j.gaps.push(`${plural(skippedOnly.length, "changed test file")} ran with every test skipped: ${skippedOnly.join(", ")}`);
+    if (tests.length) {
+      ui?.step("inventory", plural(tests.length, "changed test file"));
+      ui?.result(`${tests.length - missing.length} of ${tests.length} ran`, missing.length ? "amber" : undefined);
+    }
+
+    // ---- canary: a failing test in every folder that holds a changed test, and a control in a folder the run reached
+    const nonce = randomBytes(4).toString("hex");
+    const reachedFiles = [...rep.files].filter(([, f]) => f.passed > 0).map(([k]) => k).sort();
+    const folders = [...new Set(tests.map((t) => path.posix.dirname(t)))];
+    const spots: Array<{ folder: string; sibling: string; control: boolean }> = folders.map((f) => ({ folder: f, sibling: tests.find((t) => path.posix.dirname(t) === f)!, control: false }));
+    const anyReached = folders.some((f) => reachedFiles.some((r) => path.posix.dirname(r) === f));
+    if (!anyReached && reachedFiles.length) {
+      const near = [...tests, ...sources][0] ?? "";
+      const score = (p: string) => {
+        let k = 0;
+        while (k < p.length && p[k] === near[k]) k++;
+        return k;
+      };
+      const pick = [...reachedFiles].sort((a, b) => score(b) - score(a) || (a < b ? -1 : 1))[0]!;
+      spots.push({ folder: path.posix.dirname(pick), sibling: pick, control: true });
+    }
+    const planted = spots.map((s) => ({ ...s, ...adapter.canary(s.sibling, nonce, sb.root) }));
+    ui?.step("canary", `${planted.length} planted${planted.length > 1 ? ", 1 per folder" : ""}`);
+    const restore = j.swap(new Map(planted.map((p) => [p.file, Buffer.from(p.body)])));
+    let can: Exec;
+    let asWrittenExit: number | null = null;
+    try {
+      can = await j.exec();
+      if (check.wrapped) asWrittenExit = (await j.asWritten()).code;
+    } finally {
+      restore();
+    }
+    const outcome = (file: string): Spot["result"] => {
+      const f = can.rep?.files.get(file);
+      if (!f || f.passed + f.failed + f.skipped === 0) return f?.loadError ? "broken" : "uncollected";
+      if (f.failed > 0 && f.failures.some((x) => (x.name + x.msg).includes(nonce))) return "failed";
+      if (f.passed > 0) return "passed";
+      return "broken";
+    };
+    const spotsOut: Spot[] = planted.map((p) => ({ folder: p.folder, file: p.file, control: p.control, result: outcome(p.file) }));
+    report.canary = { spots: spotsOut, exit: can.code, asWrittenExit, ms: Math.round(can.ms) };
+    const n = (r: Spot["result"]) => spotsOut.filter((s) => s.result === r).length;
+    const caughtNow = n("failed") > 0 && can.code !== 0 && asWrittenExit !== 0;
+    ui?.result(
+      [caughtNow ? `${n("failed")} caught` : n("failed") ? `${n("failed")} failed, exit ${asWrittenExit === 0 ? 0 : can.code}` : "", n("passed") ? `${n("passed")} reported passing` : "", n("uncollected") ? `${n("uncollected")} never collected` : "", n("broken") ? `${n("broken")} did not load` : ""]
+        .filter(Boolean)
+        .join(" · ") + ` · ${secs(can.ms)}`,
+      caughtNow && !n("passed") ? undefined : "amber",
+    );
+    if (n("broken")) j.gaps.push(`${plural(n("broken"), "canary")} did not load where it was planted, so those folders are untested for deafness`);
+    // the canary run re-ran every real test too; a result that moved means a flaky check
+    const moved = can.rep ? [...rep.files].filter(([k, f]) => { const g = can.rep!.files.get(k); return g && (g.failed !== f.failed || g.passed !== f.passed); }).map(([k]) => k) : [];
+    if (moved.length) j.gaps.push(`results moved between two runs of the same tree in ${moved.slice(0, 3).join(", ")}: a flaky check`);
+    const canary: CanaryEvidence = { planted: planted.length, failed: n("failed"), passed: n("passed"), uncollected: n("uncollected"), broken: n("broken"), exit: can.code, asWrittenExit };
+
+    // ---- cause: why changed test files are outside the run
+    if (missing.length) {
+      const bin = step.runner === "vitest" ? (adapter.invoke(step, j.cwd, sb.scratch, change.root).args[0] ?? null) : null;
+      const cause = await explainMissing(sb.root, check, missing, (args, cwd) => runProc(process.execPath, args, { cwd, env: sb.envAt(check.runnerDir), timeoutMs: Math.max(1000, Math.min(60_000, j.left())) }), bin);
+      report.cause = cause;
+      if (cause.step) {
+        ui?.step("cause", cause.step.what);
+        ui?.result(cause.step.result);
+      }
+    }
+
+    const evidence: Evidence = { bearable: true, run: runEv, changedTests: tests.length, missing, canary, reverse: null, mutants: null };
+    const pre = decide(evidence);
+    if (pre.status === "decorative" || canary.failed === 0) return finish(evidence, j);
+
+    // ---- reverse-apply: the change's tests (those that ran) on the base's code
+    const ranTests = tests.filter((t) => ran(rep.files.get(t)));
+    const revertable = change.files.filter((f) => f.kind !== "test" && f.kind !== "support" && !isHarness(f.path));
+    if (ranTests.length && revertable.length && j.left() > 5000) {
+      ui?.step("reverse", `${plural(ranTests.length, "test file")} on ${short(change.base)}`);
+      const baseFiles = new Map<string, Buffer | null>(revertable.map((f) => [f.path, f.status === "A" ? null : gitBytes(change.root, ["show", `${change.base}:${f.path}`])]));
+      const undo = j.swap(baseFiles);
+      let first: Exec;
+      let second: Exec | null = null;
+      try {
+        first = await j.exec(ranTests);
+        if (classify(first.rep, first).cls !== "pass") second = await j.exec(ranTests);
+      } finally {
+        undo();
+      }
+      const c1 = classify(first.rep, first);
+      const stable = second ? classify(second.rep, second).cls === c1.cls : true;
+      report.reverse = { files: ranTests.length, cls: c1.cls, stable, first: c1.first, ms: Math.round(first.ms + (second?.ms ?? 0)) };
+      evidence.reverse = { cls: c1.cls, stable };
+      const words: Record<RevClass, string> = { assert: "failed on an assertion", load: "did not load", pass: "passed", runtime: "failed with an error", no_tests: "collected nothing", timeout: "timed out" };
+      ui?.result(`${words[c1.cls]}${second ? (stable ? ", twice" : ", then differently") : ""} · ${secs(report.reverse.ms)}`, c1.cls === "assert" && stable ? undefined : "dim");
+      if (decide(evidence).status === "load-bearing") return finish(evidence, j);
+    }
+
+    // ---- mutation: one mutant per changed line that can hold behaviour, until the check catches one
+    const srcFiles = change.files.filter((f) => f.kind === "source" && f.status !== "D");
+    if (srcFiles.length && j.left() > 5000) {
+      const added = changedLines(change, o.head, srcFiles, (p) => j.read(p)?.toString("utf8") ?? null).added;
+      const pool = new Map<string, { text: string; lines: number[] }>();
+      for (const [p, lines] of added) {
+        const b = j.read(p);
+        if (b) pool.set(p, { text: b.toString("utf8"), lines });
+      }
+      // lines the changed tests can reach come first: modules they import, then their own package, then the rest
+      const imported = importedBy(sb.root, ranTests);
+      const testPkgs = new Set(ranTests.map((t) => pkgOf(sb.root, t)));
+      const rank = (f: string) => (imported.has(f) ? 0 : testPkgs.has(pkgOf(sb.root, f)) ? 1 : 2);
+      const { pick, eligible, skipped } = mutantsFor(pool, o.mutants, rank);
+      if (pick.length) {
+        const t = performance.now();
+        ui?.step("mutate", plural(eligible, "changed line"));
+        const ranRows: NonNullable<GreenReport["mutate"]>["ran"] = [];
+        const target = ranTests.length ? ranTests : undefined;
+        for (const mu of pick) {
+          if (j.left() < 3000) {
+            j.gaps.push(`the budget ran out after ${ranRows.length} of ${pick.length} mutants`);
+            break;
+          }
+          const orig = j.read(mu.file)!;
+          const text = orig.toString("utf8");
+          const mutated = text.slice(0, mu.a) + mu.text + text.slice(mu.b);
+          const undo = j.swap(new Map([[mu.file, Buffer.from(mutated)]]));
+          let r: Exec;
+          try {
+            if (j.read(mu.file)!.equals(orig)) throw new GreenError(`a mutant did not land in ${mu.file}:${mu.line}`);
+            r = await j.exec(target);
+          } finally {
+            undo();
+          }
+          ranRows.push({ at: `${mu.file}:${mu.line}`, op: mu.op, ...mutantResult(r) });
+          if (ranRows.at(-1)!.result === "killed") break;
+        }
+        // the clean tree has to pass again, or a "kill" above was the check being flaky
+        const clean = ranRows.length ? await j.exec(target) : null;
+        const sane = !!clean && classify(clean.rep, clean).cls === "pass";
+        if (clean && !sane) j.gaps.push("the clean tree failed after the mutants ran, so the mutation result is not used");
+        report.mutate = { eligible, ran: ranRows, skipped, sane, ms: Math.round(performance.now() - t) };
+        const killed = ranRows.filter((m) => m.result === "killed").length;
+        const survived = ranRows.filter((m) => m.result === "survived").length;
+        evidence.mutants = { killed, survived, other: ranRows.length - killed - survived, sane };
+        ui?.result(`${killed ? `${killed} caught` : "none caught"} of ${ranRows.length} · ${secs(report.mutate.ms)}`, killed && sane ? undefined : "dim");
+      }
+    }
+    return finish(evidence, j);
+  } finally {
+    sb.dispose();
+  }
+}
+
+function mutantResult(r: Exec): { result: string; by?: string } {
+  if (r.timedOut) return { result: "timeout" };
+  if (r.failedStep) return { result: "killed", by: r.failedStep };
+  const c = classify(r.rep, { code: r.code, out: r.out, timedOut: false });
+  if (c.cls === "pass") return { result: "survived" };
+  if (c.cls === "load" && c.strict) return { result: "load_error" };
+  if (c.cls === "no_tests") return { result: "no_tests" };
+  return { result: "killed" };
+}
+
+export { exitCode };

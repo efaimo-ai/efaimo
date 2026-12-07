@@ -1,0 +1,174 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { git, type Change } from "./change.js";
+import { getEnv, SECRET_NAME, setEnv } from "./proc.js";
+
+/**
+ * The judged tree, built where the tests can do anything to it: a detached git
+ * worktree of the head commit, with the working tree's uncommitted changes laid
+ * over it. The user's own checkout is read and never written. Canaries,
+ * reverse-applied files and mutants only ever exist in here.
+ */
+export interface Sandbox {
+  root: string;
+  /** reports, plugins and the like; outside the judged tree */
+  scratch: string;
+  /** dependency entries linked in from the user's checkout */
+  links: number;
+  /** the isolated environment for a process started in `rel` (a directory of the judged tree) */
+  envAt(rel: string, extra?: Record<string, string>): NodeJS.ProcessEnv;
+  dispose(): void;
+}
+
+// Tool caches are left out, so a run here never writes into the user's node_modules.
+const CACHES = new Set([".vite", ".vitest", ".cache", ".tmp"]);
+const live = new Set<() => void>();
+let hooked = false;
+
+export function makeSandbox(change: Change, opts: { network: boolean }): Sandbox {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "efaimo-green-"));
+  for (const d of ["scratch", "home", "appdata", "localappdata", "tmp", "xdg", "no-hooks"]) fs.mkdirSync(path.join(dir, d));
+  let added = false;
+  const dispose = () => {
+    if (!live.delete(dispose)) return;
+    // rmSync removes a junction as a link and leaves its target alone (test/green.test.ts, "green plumbing", holds it to that)
+    try {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+    } catch {
+      /* a process may still hold a file on Windows; the temp folder keeps it */
+    }
+    if (added) {
+      try {
+        git(change.root, ["worktree", "prune"]);
+      } catch {
+        /* metadata for a missing worktree is harmless, and the next prune takes it */
+      }
+    }
+  };
+  live.add(dispose);
+  if (!hooked) {
+    hooked = true;
+    process.on("exit", () => {
+      for (const d of [...live]) d();
+    });
+    for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => process.exit(130));
+  }
+  try {
+    const root = path.join(dir, "tree");
+    // hooksPath points at an empty folder: the user's post-checkout hooks are theirs, not ours to run
+    git(change.root, ["-c", `core.hooksPath=${path.join(dir, "no-hooks")}`, "worktree", "add", "--detach", "--quiet", root, change.headCommit]);
+    added = true;
+    for (const p of change.overlay.copy) {
+      const to = path.join(root, p);
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.copyFileSync(path.join(change.root, p), to);
+    }
+    for (const p of change.overlay.remove) fs.rmSync(path.join(root, p), { force: true });
+    const real = fs.realpathSync(root);
+    const links = shadowNodeModules(change.root, real);
+    const base = isolatedEnv(dir, opts.network);
+    const envAt = (rel: string, extra: Record<string, string> = {}) => {
+      const env = { ...base };
+      const bins: string[] = [];
+      for (let d = rel; ; d = path.posix.dirname(d)) {
+        bins.push(path.join(real, d === "." ? "" : d, "node_modules", ".bin"));
+        if (d === "" || d === "." || d === "/") break;
+      }
+      setEnv(env, "PATH", [...new Set(bins), getEnv(env, "PATH") ?? ""].join(path.delimiter));
+      for (const [k, v] of Object.entries(extra)) setEnv(env, k, v);
+      return env;
+    };
+    return { root: real, scratch: path.join(dir, "scratch"), links, envAt, dispose };
+  } catch (e) {
+    dispose();
+    throw e;
+  }
+}
+
+/**
+ * Gives the sandbox the user's installed dependencies without copying them:
+ * each entry of every node_modules is linked in, except that a link back into
+ * the repository (a workspace package) is pointed at the sandbox's own copy, so
+ * a reverse-applied or mutated package is the one the tests import.
+ */
+function shadowNodeModules(repo: string, root: string): number {
+  const dirs = new Set<string>([""]);
+  for (const f of git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]).split("\0")) {
+    if (f === "package.json" || f.endsWith("/package.json")) dirs.add(path.posix.dirname(f) === "." ? "" : path.posix.dirname(f));
+  }
+  let n = 0;
+  for (const d of dirs) {
+    const src = path.join(repo, d, "node_modules");
+    let st: fs.Stats;
+    try {
+      st = fs.lstatSync(src);
+    } catch {
+      continue;
+    }
+    const dst = path.join(root, d, "node_modules");
+    if (st.isSymbolicLink()) {
+      fs.symlinkSync(fs.realpathSync(src), dst, "junction");
+      n++;
+    } else if (st.isDirectory()) n += shadow(src, dst, repo, root, true);
+  }
+  return n;
+}
+
+function shadow(src: string, dst: string, repo: string, root: string, top: boolean): number {
+  fs.mkdirSync(dst, { recursive: true });
+  let n = 0;
+  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+    if (top && CACHES.has(e.name)) continue;
+    const s = path.join(src, e.name);
+    const t = path.join(dst, e.name);
+    try {
+      if (top && e.name.startsWith("@") && e.isDirectory()) {
+        n += shadow(s, t, repo, root, false);
+        continue;
+      }
+      let target = s;
+      if (e.isSymbolicLink()) {
+        const rel = path.relative(repo, fs.realpathSync(s));
+        if (rel && !rel.startsWith("..") && !path.isAbsolute(rel) && !rel.split(path.sep).includes("node_modules")) target = path.join(root, rel);
+      }
+      if (fs.statSync(target).isDirectory()) fs.symlinkSync(target, t, "junction");
+      else fs.copyFileSync(target, t);
+      n++;
+    } catch {
+      /* a dangling link stays out of the sandbox */
+    }
+  }
+  return n;
+}
+
+// Test-runner state from a parent process. NODE_TEST_CONTEXT in particular makes
+// a child `node --test` report over a private channel instead of to its reporter.
+const RUNNER_STATE = /^(VITEST|JEST_WORKER_ID$|NODE_TEST_CONTEXT$|PYTEST_CURRENT_TEST$|TEST_WORKER_INDEX$)/i;
+
+function isolatedEnv(dir: string, network: boolean): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v !== undefined && !SECRET_NAME.test(k) && !RUNNER_STATE.test(k)) env[k] = v;
+  }
+  const at = (d: string) => path.join(dir, d);
+  const set = (k: string, v: string) => setEnv(env, k, v);
+  set("HOME", at("home"));
+  set("USERPROFILE", at("home"));
+  set("APPDATA", at("appdata"));
+  set("LOCALAPPDATA", at("localappdata"));
+  for (const k of ["TEMP", "TMP", "TMPDIR"]) set(k, at("tmp"));
+  for (const k of ["XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"]) set(k, at("xdg"));
+  set("CLAUDE_CONFIG_DIR", path.join(at("home"), ".claude"));
+  set("CI", "1");
+  set("NO_COLOR", "1");
+  set("FORCE_COLOR", "0");
+  set("PYTHONDONTWRITEBYTECODE", "1");
+  if (!network) {
+    // a closed local port as the proxy: Node (with NODE_USE_ENV_PROXY), Python and most tools refuse to go out
+    for (const k of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]) set(k, "http://127.0.0.1:9");
+    for (const k of ["NO_PROXY", "no_proxy"]) set(k, "localhost,127.0.0.1,::1");
+    set("NODE_USE_ENV_PROXY", "1");
+  }
+  return env;
+}

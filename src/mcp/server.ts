@@ -55,8 +55,53 @@ const failure = (e: unknown) => ({
   isError: true,
 });
 
-export function buildMcpServer(): McpServer {
+const GREEN_DESCRIPTION =
+  "Judge whether the tests that pass on a code change bear load: runs the repository's own test check on the " +
+  "change, then tries to make it fail on purpose (a planted failing test, the change's tests on the base's code, " +
+  "mutants on changed lines). Returns load-bearing (G3), decorative (D1 the changed tests never ran, D2 the check " +
+  "cannot fail, D4 nothing depends on the change), open (G2), red or unjudged, with the reason and a replay id. " +
+  "Call it before reporting that work is done because tests pass. It EXECUTES the repository's tests, in a " +
+  "temporary git worktree with keys removed from the environment and the network blocked; the checkout is not written. " +
+  "Takes from seconds to a few minutes; the same tree is answered from a cache.";
+
+// Not read-only: it runs the judged repository's code. Never destructive to the checkout, and repeatable.
+const RUNS_CODE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+
+const greenInput = z.object({
+  path: z.string().min(1).describe("The repository, or a package inside it, whose change is judged."),
+  base: z.string().min(1).optional().describe("Judge the change since this commit. Default: the merge base with the default branch, else HEAD when the tree has uncommitted changes, else HEAD^."),
+  head: z.string().min(1).optional().describe("Judge this commit instead of the working tree."),
+  cmd: z.string().min(1).optional().describe("The test check as CI runs it. Default: the package's test script, or pytest."),
+  budget_seconds: z.number().int().min(10).max(1800).optional().describe("Time budget for every probe together. Default 300."),
+});
+
+export interface McpOptions {
+  /** also expose efaimo_green_check, which runs the judged repository's tests */
+  green?: boolean;
+}
+
+export function buildMcpServer(opts: McpOptions = {}): McpServer {
   const server = new McpServer({ name: "efaimo", version: VERSION }, { capabilities: { tools: {} } });
+
+  if (opts.green) {
+    server.registerTool(
+      "efaimo_green_check",
+      { description: GREEN_DESCRIPTION, inputSchema: greenInput, annotations: RUNS_CODE },
+      async ({ path, base, head, cmd, budget_seconds }) => {
+        try {
+          const { runGreen, exitCode } = await import("../green/green.js");
+          const { PrettyUi } = await import("../green/render.js");
+          let out = "";
+          const ui = new PrettyUi((s) => (out += s), 80, false);
+          const report = await runGreen({ cwd: path, base, head, cmd, budgetMs: (budget_seconds ?? 300) * 1000, network: false, mutants: 10, ui });
+          ui.verdict(report);
+          return text(`${out.trimEnd()}\nexit ${exitCode(report.verdict)} · replay ${report.replay}`);
+        } catch (e) {
+          return failure(e);
+        }
+      },
+    );
+  }
 
   server.registerTool(
     "efaimo_check_skill",
@@ -99,13 +144,13 @@ export function buildMcpServer(): McpServer {
   return server;
 }
 
-export async function runMcpServer(): Promise<void> {
+export async function runMcpServer(opts: McpOptions = {}): Promise<void> {
   // A factory, not an instance: `serveStdio` pins one per connection after the
   // opening exchange tells it which era it is talking to.
-  serveStdio(() => buildMcpServer(), {
+  serveStdio(() => buildMcpServer(opts), {
     onerror: (e) => console.error(`efaimo mcp: ${e.message}`),
   });
-  console.error(`efaimo mcp v${VERSION}: read-only skill tools ready on stdio`);
+  console.error(`efaimo mcp v${VERSION}: read-only skill tools${opts.green ? " and efaimo_green_check, which runs tests," : ""} ready on stdio`);
   // stdin holds the process open; there is nothing to await. Returning a promise
   // that never settles would only make the shutdown path harder to read.
   await new Promise<void>(() => {});

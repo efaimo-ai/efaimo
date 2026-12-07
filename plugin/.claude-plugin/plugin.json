@@ -1,0 +1,14 @@
+{
+  "name": "efaimo-green",
+  "version": "0.6.2",
+  "description": "Does the green bear load? A /green skill and an MCP tool that run efaimo green on the change before an agent reports it done because tests pass, and two hooks that record the test runs the agent makes so a verdict can be matched to them.",
+  "author": {
+    "name": "efaimo ai",
+    "email": "hello@efaimo.ai",
+    "url": "https://efaimo.com"
+  },
+  "homepage": "https://github.com/efaimo-ai/efaimo",
+  "repository": "https://github.com/efaimo-ai/efaimo",
+  "license": "Apache-2.0",
+  "keywords": ["testing", "verification", "mutation-testing", "ci", "agents"]
+}

@@ -1,7 +1,7 @@
 import { VERSION } from "../version.js";
 import { RULES_VERSION } from "../rules/version.js";
 
-export type EnvelopeKind = "check" | "weigh" | "test" | "find";
+export type EnvelopeKind = "check" | "weigh" | "test" | "find" | "green";
 
 export interface EnvelopeOptions {
   /**
