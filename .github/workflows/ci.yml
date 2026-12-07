@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 
 # Least privilege. This workflow only reads the checkout; it needs nothing
@@ -81,3 +82,31 @@ jobs:
             echo "smoke attempt $i failed; retrying in 5s"; sleep 5
           done
           exit 1
+
+  # The green zoo's jest, StrykerJS and pytest cases skip where their runner is
+  # missing, and build-test installs none of them. This job installs all three,
+  # so they are judged on Linux on every push. Online: jest and StrykerJS come
+  # from the npm registry. scripts/preflight.mjs runs build-test only and says so.
+  green-runners:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 11.1.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.13"
+      - run: python -m pip install pytest==9.1.0
+      # jest is not a dependency of this repository; the zoo reads it from GREEN_ZOO_JEST
+      - run: npm install --prefix "$RUNNER_TEMP/jest" --no-audit --no-fund jest@30.5.2
+      - run: pnpm install --frozen-lockfile
+      - name: green zoo with jest, StrykerJS and pytest
+        env:
+          GREEN_ZOO_JEST: ${{ runner.temp }}/jest/node_modules/jest
+          EFAIMO_GREEN_STRYKER: "1"
+        run: pnpm exec vitest run test/green.test.ts test/green.zoo.test.ts test/green.levels.test.ts

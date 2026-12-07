@@ -279,15 +279,15 @@ ever saw this tree pass:
 
 ## From an agent
 
-`efaimo mcp` runs efaimo as a small, read-only MCP server, so an agent can lint or
-weigh a skill mid-session, before it commits it to context:
+`efaimo mcp` runs efaimo as a small MCP server, read-only without `--green`, so an
+agent can lint or weigh a skill mid-session, before it commits it to context:
 
 ```bash
 npx efaimo mcp      # stdio server exposing efaimo_check_skill and efaimo_weigh_skill
 ```
 
-It reads files only (it spawns no process and opens no socket), and the
-token-spending `test` is not exposed. `efaimo mcp --green` adds
+Without `--green` it reads files only (it spawns no process and opens no socket),
+and the token-spending `test` is not exposed. `efaimo mcp --green` adds
 `efaimo_green_check`, which runs the judged repository's tests; it stays off
 unless the flag is given. Client config and recipes are in
 [docs/INTEGRATIONS.md](./docs/INTEGRATIONS.md).
@@ -446,8 +446,10 @@ security pass. For supply-chain safety use a dedicated scanner such as Snyk
 agent-scan. Token figures are estimates unless you opt into `--anthropic`; the
 method and its known bias are in [docs/METHODOLOGY.md](./docs/METHODOLOGY.md).
 `efaimo green` runs the judged repository's test check, more than once, in a
-temporary git worktree with your user's permissions. That keeps your checkout
-untouched; it is not a sandbox, so judge only code you would run anyway.
+temporary git worktree with your user's permissions. green writes nothing in your
+checkout, but the worktree shares your `.git` and links your `node_modules`, so a
+test that runs git or writes into `node_modules` reaches them. It is not a
+sandbox, so judge only code you would run anyway.
 
 ## About
 

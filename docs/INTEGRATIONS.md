@@ -132,9 +132,9 @@ Any editor that runs tasks can run efaimo. Add a task or a keybinding to
 
 ## Calling efaimo from an agent (efaimo mcp)
 
-`efaimo mcp` runs efaimo as a small, read-only MCP server over stdio. It exposes two
-tools, `efaimo_check_skill` and `efaimo_weigh_skill`, so an agent can lint or weigh a
-skill mid-session, before it commits it to context. The tools read files only: they
+`efaimo mcp` runs efaimo as a small MCP server over stdio, read-only without `--green`.
+It exposes two tools, `efaimo_check_skill` and `efaimo_weigh_skill`, so an agent can lint
+or weigh a skill mid-session, before it commits it to context. The tools read files only: they
 spawn no process, open no socket, and `test` (which spends tokens) is not exposed, so
 the server is safe to call unattended.
 

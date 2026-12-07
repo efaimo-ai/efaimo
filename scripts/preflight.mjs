@@ -121,6 +121,8 @@ if (stale.length) {
 const pnpmPin = String(steps.find((s) => typeof s.uses === "string" && s.uses.startsWith("pnpm/action-setup"))?.with?.version ?? "");
 const localPnpm = spawnSync("pnpm --version", { encoding: "utf8", shell: true }).stdout?.trim();
 const nodes = wf?.jobs?.[JOB]?.strategy?.matrix?.node ?? [];
+// the other jobs (the green runners on Linux) are not run here, and the summary says so
+const otherJobs = Object.keys(wf?.jobs ?? {}).filter((j) => j !== JOB);
 console.log(`preflight: ${plan.filter((p) => p.kind === "run").length} steps to run, ${plan.filter((p) => p.kind === "skip").length} declared skips`);
 console.log(`  node   here ${process.version}, CI matrix ${JSON.stringify(nodes)} on ${JSON.stringify(wf?.jobs?.[JOB]?.strategy?.matrix?.os ?? [])}`);
 console.log(`  pnpm   here ${localPnpm ?? "?"}, CI pins ${pnpmPin || "?"}${pnpmPin && localPnpm && pnpmPin !== localPnpm ? "   MISMATCH" : ""}`);
@@ -179,5 +181,5 @@ if (skippedForSpeed) {
   process.exit(0);
 }
 console.log(
-  `preflight: matches the CI gate on this machine (one matrix cell of four)${conditional ? `, with ${conditional} conditional step(s) assumed true` : ""}.`,
+  `preflight: matches the CI gate on this machine (one matrix cell of four)${conditional ? `, with ${conditional} conditional step(s) assumed true` : ""}${otherJobs.length ? `; job(s) not run here: ${otherJobs.join(", ")}` : ""}.`,
 );

@@ -11,14 +11,18 @@ All notable changes to efaimo are documented here. Format follows
 - **`efaimo green`: does the green bear load?** Judges whether a passing test
   check could have failed for one change. It runs the check itself and reads
   the runner's report, compares the changed test files with the files that
-  ran, plants a failing canary where the changed tests live and a control
-  where the run already reaches, runs the change's tests against the base's
-  source, and mutates changed lines until a probe decides. Verdicts are
-  solid, hollow (H1 the changed tests never ran, H2 the check cannot go red,
-  H3 no process of the check reaches the changed lines, H4 nothing notices the
-  change) and unproven, each naming the rule that decided it. Exit 1 on a hollow green. vitest, jest, pytest and
-  `node --test`. The judged checkout is never written to: every probe runs in
-  a separate git worktree.
+  ran, plants a failing canary where the changed tests live (and, when no
+  test in their folders ran, a control beside a test the run did reach), runs
+  the change's tests against the base's source, and mutates changed lines
+  until a probe decides. Verdicts are solid, hollow (H1 the changed tests
+  never ran, H2 the check cannot go red, H3 no process of the check reaches
+  the changed lines, H4 nothing notices the change) and unproven; solid and
+  hollow verdicts name the rule that decided them. Exit 1 on a hollow green.
+  vitest, jest, pytest and `node --test`.
+  green writes nothing in the judged checkout: every probe runs in a separate
+  git worktree, which shares the checkout's `.git` and links its
+  `node_modules`, so a test that runs git or writes into `node_modules`
+  reaches them.
 - **Green Levels v0 and its zoo** in `spec/green-levels`: the rules any judge
   can implement, the proof a hollow verdict has to carry, and fifteen small
   repositories with the verdict each must get. The builder fixes every commit
@@ -29,8 +33,9 @@ All notable changes to efaimo are documented here. Format follows
   mutation-testing-report-schema JSON made elsewhere (StrykerJS, Stryker.NET,
   Stryker4s). A mutant decides only after green ran it alone with the check,
   so a report that claims a kill cannot make a green solid. H3 rests on
-  green's own proof: a mark at the start of each changed line that no process
-  of the check writes, a control mark that shows the marks could be written,
+  green's own proof: a mark at the start of each changed line of a plain
+  JavaScript or TypeScript module where a statement can start (JSX and TSX
+  files are left out) that no process of the check writes, a control mark that shows the marks could be written,
   and a run in which every silent line throws and the check still passes.
 - **Hints for a deafened check.** green reads the workflows, the package
   scripts the check goes through and the runner config, and points at the

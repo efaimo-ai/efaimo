@@ -25,8 +25,12 @@ default branch. Pass `--base <ref>` when the change starts somewhere else, and
 script. It takes from seconds to a few minutes; the same tree is answered from
 a cache.
 
-It executes the repository's tests, in a temporary git worktree with keys
-removed from the environment and the network blocked. Run it only where you
+It executes the repository's tests, in a temporary git worktree. Variables
+whose names look like credentials are removed from the environment, and the
+HTTP proxy variables point at a closed port, so clients that honor them cannot
+go out; raw sockets and DNS are not blocked, and this is not a firewall. The
+worktree shares the checkout's `.git` and links its `node_modules`, so a test
+that runs git or writes into `node_modules` reaches them. Run it only where you
 would run the tests yourself.
 
 ## Read the verdict

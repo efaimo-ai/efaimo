@@ -2,13 +2,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { git, type Change } from "./change.js";
-import { getEnv, SECRET_NAME, setEnv } from "./proc.js";
+import { getEnv, killRunning, SECRET_NAME, setEnv } from "./proc.js";
 
 /**
  * The judged tree, built where the tests can do anything to it: a detached git
  * worktree of the head commit, with the working tree's uncommitted changes laid
- * over it. The user's own checkout is read and never written. Canaries,
- * reverse-applied files and mutants only ever exist in here.
+ * over it. green itself reads the user's checkout and never writes it; the tests
+ * share its .git and its linked node_modules, so a test that runs git or writes
+ * into node_modules reaches them. Canaries, reverse-applied files and mutants
+ * only ever exist in here.
  */
 export interface Sandbox {
   root: string;
@@ -26,9 +28,22 @@ const CACHES = new Set([".vite", ".vitest", ".cache", ".tmp"]);
 const live = new Set<() => void>();
 let hooked = false;
 
+/**
+ * Ctrl-C or SIGTERM to green: the tests still running die with their process groups (on POSIX they run
+ * detached, so the terminal's signal never reaches them), every sandbox is removed, and green exits 130 or 143.
+ */
+export function onSignal(sig: "SIGINT" | "SIGTERM", exit: (code: number) => void = process.exit): void {
+  killRunning();
+  for (const d of [...live]) d();
+  exit(sig === "SIGINT" ? 130 : 143);
+}
+
 export function makeSandbox(change: Change, opts: { network: boolean }): Sandbox {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "efaimo-green-"));
   for (const d of ["scratch", "home", "appdata", "localappdata", "tmp", "xdg", "no-hooks"]) fs.mkdirSync(path.join(dir, d));
+  // asdf reads the global tool versions from HOME; the file names versions and nothing else
+  const toolVersions = path.join(os.homedir(), ".tool-versions");
+  if (fs.existsSync(toolVersions)) fs.copyFileSync(toolVersions, path.join(dir, "home", ".tool-versions"));
   let added = false;
   const dispose = () => {
     if (!live.delete(dispose)) return;
@@ -52,7 +67,7 @@ export function makeSandbox(change: Change, opts: { network: boolean }): Sandbox
     process.on("exit", () => {
       for (const d of [...live]) d();
     });
-    for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => process.exit(130));
+    for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => onSignal(s));
   }
   try {
     const root = path.join(dir, "tree");
@@ -164,8 +179,19 @@ function isolatedEnv(dir: string, network: boolean): NodeJS.ProcessEnv {
   set("NO_COLOR", "1");
   set("FORCE_COLOR", "0");
   set("PYTHONDONTWRITEBYTECODE", "1");
+  // tools that find their installs and caches through HOME keep finding them where they really are; none of these
+  // folders holds a credential, and ~/.npmrc stays out of reach (npm_config_* variables are still dropped, then the
+  // cache path alone is set again)
+  const home = os.homedir();
+  const parent = (k: string) => getEnv(process.env, k);
+  set("COREPACK_HOME", parent("COREPACK_HOME") ?? path.join(parent("XDG_CACHE_HOME") ?? parent("LOCALAPPDATA") ?? path.join(home, process.platform === "win32" ? "AppData/Local" : ".cache"), "node", "corepack"));
+  set("npm_config_cache", parent("npm_config_cache") ?? (process.platform === "win32" ? path.join(parent("LOCALAPPDATA") ?? path.join(home, "AppData", "Local"), "npm-cache") : path.join(home, ".npm")));
+  for (const [k, d] of [["VOLTA_HOME", ".volta"], ["ASDF_DATA_DIR", ".asdf"]] as const) {
+    if (!parent(k) && fs.existsSync(path.join(home, d))) set(k, path.join(home, d));
+  }
   if (!network) {
-    // a closed local port as the proxy: Node (with NODE_USE_ENV_PROXY), Python and most tools refuse to go out
+    // a closed local port as the proxy: clients that honor these variables (Node with NODE_USE_ENV_PROXY, Python,
+    // most tools) cannot go out. Raw sockets and DNS are not blocked; this is not a firewall.
     for (const k of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]) set(k, "http://127.0.0.1:9");
     for (const k of ["NO_PROXY", "no_proxy"]) set(k, "localhost,127.0.0.1,::1");
     set("NODE_USE_ENV_PROXY", "1");

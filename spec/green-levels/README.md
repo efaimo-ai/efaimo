@@ -46,7 +46,7 @@ A judge decides in this order and stops at the first verdict that applies.
 | 5 | hollow | H2 | A canary that failed did not turn the check's exit code red, as run or as the repository writes the check, or a canary was reported as passing. |
 | 6 | solid | G3 | A canary showed the check can go red, and then either the change's tests failed on the base source on an assertion, the same way twice, or a mutant of a changed line made the check fail and the clean tree passed again. |
 | 7 | hollow | H3 | A tripwire, a statement put at the start of a changed line that records that it ran, went on at least 3 changed lines of plain JavaScript or TypeScript modules (never JSX, TSX or other markup files), and a full run of the check with them in place passed with none of them going off, while a control tripwire in a passing test of green's own, in a folder the run reaches, went off in that same run. Then a throw went on each of those silent lines, all at once, and one more full run of the check still passed. No engine's coverage decides this, and an engine that says a test reaches a changed line holds it back. The reverse-apply did not fail on an assertion, and where mutants ran, the clean tree passed again. |
-| 8 | hollow | H4 | The change's tests also pass on the base source, the same way twice. At least 3 mutants of changed lines ran, none made the check fail, and the clean tree passed. |
+| 8 | hollow | H4 | The change's tests also pass on the base source, the same way twice. At least 3 mutants of changed lines ran and survived (the check passed with each), none made the check fail, and the clean tree passed. |
 | 9 | unproven | G2 | Anything else. The check can fail, and nothing has yet shown that it guards this change. |
 
 Each rule has an id with a version: `nothing-to-check@1`, `h1-empty@1`, `h2-deaf@1`, `g3-rev-assert@1`,
@@ -66,8 +66,9 @@ verdict, and 2 for red or unjudged.
 2. **Only what the judge ran decides.** Results the judge did not produce itself, such as another tool's
    mutation report or a CI log, are inferred. A judge shows them and may use them to choose what to run, and
    a verdict rests only on what it ran itself.
-3. **The checkout comes back as it went in.** Canaries, reverse-applies and mutants are applied to a copy, or
-   undone, and the judged directory and its git state are byte for byte the same afterwards.
+3. **The judge writes nothing in the checkout.** Canaries, reverse-applies and mutants are applied to a copy,
+   or undone, and the judge itself leaves the judged directory and its git refs as they were. This covers the
+   judge's own writes: the repository's tests are the repository's code, and what they write is theirs.
 4. **Counts come with their denominators.** How many tests ran, how many canaries were planted and caught,
    how many mutants were eligible and how many ran. A probe that examined nothing reports that, and it never
    counts as a pass.
@@ -81,7 +82,8 @@ verdict, and 2 for red or unjudged.
 `https://efaimo.com/green/v0`, ready for `actions/attest` (`predicate-path`) or `cosign attest --predicate`.
 It carries the engine and rules version, the change, the check, the verdict with its rule and reason, each
 probe's counts, the witnessed runs, the gaps the judge could not cover, and the replay id. It holds no log
-and no clock, so the same inputs give the same predicate.
+and no clock, so the same inputs give the same predicate, except two fields: `witness` (the runs witnessed
+on this machine) and `fromCache` (whether the verdict was read from the judge's cache).
 
 ## The zoo
 

@@ -784,15 +784,17 @@ program
   .option("--budget <seconds>", "time budget for every probe together", "300")
   .option("--mutants <n>", "most mutants to try on changed lines", "10")
   .option("--mutation-report <file>", "also read mutants from a mutation-testing-report-schema JSON made elsewhere (StrykerJS, Stryker.NET, Stryker4s)")
-  .option("--allow-network", "let the tests reach the network (blocked by default)")
+  .option("--allow-network", "keep your proxy settings (by default the HTTP proxy variables point at a closed port, so clients that honor them cannot go out; raw sockets and DNS are not blocked, and this is not a firewall)")
   .option("--no-cache", "judge again even when this tree, check and engine were judged before")
   .option("--predicate <file>", "also write the verdict as an attestation predicate (type https://efaimo.com/green/v0)")
   .option("--json", "print JSON")
   .option("--no-color", "disable colors")
   .addHelpText(
     "after",
-    "\nThe tests run in a temporary git worktree of the judged tree, never in your checkout, with keys removed\n" +
-      "from the environment and HOME, APPDATA and the temp folder moved inside it. Your node_modules is linked in.\n" +
+    "\nGreen writes nothing in your checkout. The tests run in a temporary git worktree of the judged tree, which\n" +
+      "shares your .git and links your node_modules, so a test that runs git or writes into node_modules reaches\n" +
+      "them. Variables whose names look like credentials are removed from the environment, and HOME, APPDATA and\n" +
+      "the temp folder are moved into green's temporary folder.\n" +
       "Verdicts are kept in your cache folder (efaimo/green, or EFAIMO_GREEN_STORE), so the same tree is judged once.\n" +
       "Mutants come from StrykerJS when the repository has it installed, else from green's own mutator. A mutant\n" +
       "decides only after green ran it alone with the check; a --mutation-report result alone never does.\n" +
@@ -834,7 +836,7 @@ program
 
 program
   .command("mcp")
-  .description("run efaimo as a read-only MCP server (exposes the skill checks to an agent over stdio)")
+  .description("run efaimo as an MCP server, read-only without --green (exposes the skill checks to an agent over stdio)")
   .addHelpText(
     "after",
     "\nStarts a stdio MCP server with two read-only tools, efaimo_check_skill and efaimo_weigh_skill,\n" +
