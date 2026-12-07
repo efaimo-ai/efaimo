@@ -232,9 +232,6 @@ There is no findability grade, on purpose:
 
 ## Does the green bear load?
 
-> **Unreleased.** `efaimo green` is on the way to 0.7.0. The published `efaimo`
-> package does not have it yet, so `npx efaimo green` does not work today.
-
 An agent reports a change as done because the tests pass. `efaimo green` checks
 whether that green could have gone red for this change: it runs the change's
 test check itself, plants a failing canary where the changed tests live, runs

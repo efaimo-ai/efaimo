@@ -1,7 +1,7 @@
 # Green Levels v0
 
-Draft 0.1, 2026-12-07, of rules version `green-levels@0` (the version `efaimo green` prints). Implemented by `efaimo green`, which is unreleased: the
-published `efaimo` package does not have it yet.
+Draft 0.1, 2026-12-07, of rules version `green-levels@0` (the version `efaimo green` prints). Implemented by `efaimo green`, which
+efaimo 0.7.0 ships.
 
 A passing test check is a claim about one change: the tests that ran cover what changed, and they would have
 failed if the change were wrong. Green Levels grades how much of that claim a judge has shown, and names the

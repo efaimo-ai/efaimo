@@ -65,9 +65,7 @@ Post the grade on the PR with `--md` (pipe into any comment action):
 - run: npx efaimo check --skill ./skills --md >> "$GITHUB_STEP_SUMMARY"
 ```
 
-### Judge a pull request's green (unreleased)
-
-> `efaimo green` lands in 0.7.0; the published package does not have it yet.
+### Judge a pull request's green
 
 The check goes in `target` as one argument. Fetch the whole history, so green
 can find the merge base with the default branch:

@@ -4,7 +4,7 @@ All notable changes to efaimo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-07
 
 ### Added
 
@@ -50,9 +50,19 @@ All notable changes to efaimo are documented here. Format follows
   on the pull request's lines, and a step summary.
 - **`efaimo mcp --green`** exposes `efaimo_green_check`, the only MCP tool that
   runs the judged repository's code; it stays off unless the flag is given.
-- **A Claude Code plugin**, `efaimo-green`, in `plugin/`: a `/green` skill, the
-  MCP tool, and hooks that record the agent's own test runs on each tree so a
+- **A Claude Code plugin**, `efaimo-green`, in `plugin/`: a `green` skill
+  (`/efaimo-green:green`), the MCP tool, and hooks that record the agent's own test runs on each tree so a
   verdict can say whether the agent ever saw this tree pass.
+  Install it with `/plugin marketplace add efaimo-ai/efaimo`, then
+  `/plugin install efaimo-green@efaimo`.
+
+### Security
+
+- **cross-spawn 7.1.2.** Three advisories cover cross-spawn below 7.1.0 or
+  7.1.1 (GHSA-ghv9-86vm-4v8m, critical; GHSA-m6qr-m48x-3xhh and
+  GHSA-w3gc-668g-rf8f, high): command and argument injection on Windows. efaimo
+  uses it, directly and through the MCP client, to start MCP servers and `npx`.
+  The floor is now `^7.1.2` and the lockfile holds one copy.
 
 ## [0.6.2] - 2026-11-16
 
@@ -755,6 +765,7 @@ First release.
   Documented rule set (`docs/RULES.md`), token methodology (`docs/METHODOLOGY.md`),
   and integration guide (`docs/INTEGRATIONS.md`).
 
+[0.7.0]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.7.0
 [0.6.2]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.6.2
 [0.6.1]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.6.1
 [0.6.0]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.6.0
