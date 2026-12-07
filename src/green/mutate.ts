@@ -245,7 +245,12 @@ export function mutateLine(line: string, mask: Uint8Array, lang: Lang = "js", ze
   const none = python ? "None" : "undefined";
   for (const [op, re, rep] of python ? PY_OPS : lang === "go" ? GO_OPS : OPS) {
     if (op === "return") {
-      const m = lang !== "js" ? /^(\s*)return\s+(.+?)(\s*)$/.exec(line) : /^(\s*)return\s+(.+?);?(\s*)$/.exec(line);
+      // a trailing comment is not the value: it goes back after the mutant (inside it, Go's `; return 0` is commented out)
+      let end = line.length;
+      while (end > 0 && (mask[end - 1] === 2 || /\s/.test(line[end - 1]!))) end--;
+      const tail = line.slice(end);
+      const code = line.slice(0, end);
+      const m = lang !== "js" ? /^(\s*)return\s+(.+?)(\s*)$/.exec(code) : /^(\s*)return\s+(.+?);?(\s*)$/.exec(code);
       if (!m || !isCode(m[1]!.length, m[1]!.length + 6) || m[2] === none) continue;
       // a Python return whose expression goes on past this line (a trailing backslash or an open bracket) is left alone below
       if (python && /\\$/.test(m[2]!)) continue;
@@ -264,9 +269,9 @@ export function mutateLine(line: string, mask: Uint8Array, lang: Lang = "js", ze
         const kept = vals.length === 1 ? vals : vals.filter((v) => v !== "nil");
         const blanks = vals.length === 1 ? zeros.length : kept.length;
         const use = kept.length && kept[0] !== "nil" ? `${Array(blanks).fill("_").join(", ")} = ${kept.join(", ")}; ` : "";
-        return { op, text: `${m[1]}${use}return ${zeros.join(", ")}${m[3]}` };
+        return { op, text: `${m[1]}${use}return ${zeros.join(", ")}${m[3]}${tail}` };
       }
-      return { op, text: python ? `${m[1]}return None${m[3]}` : `${m[1]}return undefined;${m[3]}` };
+      return { op, text: (python ? `${m[1]}return None${m[3]}` : `${m[1]}return undefined;${m[3]}`) + tail };
     }
     for (const x of line.matchAll(re!)) {
       if (!isCode(x.index!, x.index! + x[0].length)) continue;

@@ -329,6 +329,8 @@ describe("green mutation", () => {
     expect(go("\tif n >= 10 {")).toBe("\tif n > 10 {");
     expect(go("\tn := a + b")).toBe("\tn := a - b");
     expect(go("\treturn x + 1", ["0"])).toBe("\t_ = x + 1; return 0");
+    // a trailing comment stays after the mutant: inside it, `; return 0` would be commented out
+    expect(go("\treturn n * 2 // twice", ["0"])).toBe("\t_ = n * 2; return 0 // twice");
     expect(go("\treturn nil", ["nil"])).toBeNull();
     expect(go("\treturn x + 1")).toBe("\treturn x - 1");
     expect(go("\ts := `a == b ${c}`")).toBeNull();
