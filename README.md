@@ -266,6 +266,14 @@ It runs vitest, jest, pytest and `node --test`, exits 1 on a hollow green, and
 writes the verdict as an in-toto predicate with `--predicate`. The same command
 is on npm under a short name of its own: `npx provegreen`.
 
+Mutants come from the judged repository's own StrykerJS for JavaScript and
+TypeScript lines, and from its own mutmut (3.9 or later, with pytest) for Python
+lines. green never installs either and falls back to its own mutator. A mutant
+decides only after green has run it alone with the check. green keeps each
+mutant's result, keyed on the function it sits in, the tests that ran and the
+lockfiles, so judging the same code again runs the mutants it saw caught first.
+A result read back that way is marked `cached` and counts toward no verdict.
+
 In Claude Code, the `efaimo-green` plugin adds a `green` skill (`/efaimo-green:green`)
 and records the agent's own test runs, so a verdict can say whether the agent
 ever saw this tree pass:

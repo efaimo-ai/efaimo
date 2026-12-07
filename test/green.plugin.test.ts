@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { resolveChange, treeKey } from "../src/green/change.js";
 import { appendVerdict, storeDir, witnessFor } from "../src/green/store.js";
-import { githubAnnotations, githubSummary, predicate } from "../src/green/emit.js";
+import { denominators, githubAnnotations, githubSummary, predicate } from "../src/green/emit.js";
 import type { GreenReport } from "../src/green/green.js";
 import { buildMcpServer } from "../src/mcp/server.js";
 
@@ -273,12 +273,25 @@ describe("GitHub output and the predicate", () => {
   it("puts a warning on each changed line whose mutant survived, and a notice on a solid green", () => {
     const open = report({
       verdict: { status: "unproven", code: "G2", rule: null, level: 2, reason: "nothing made it fail" },
-      mutate: { engine: { name: "built-in", version: null, inferred: false }, eligible: 2, ran: [{ at: "src/a.ts:12", op: "int", result: "survived" }, { at: "src/b.ts:3", op: "bool", result: "load_error" }], skipped: {}, sane: true, ms: 10 },
+      mutate: {
+        engine: { name: "built-in", version: null, inferred: false },
+        eligible: 3,
+        generated: 3,
+        cacheHits: 1,
+        // the third survived when green ran it in an earlier judgment, and this one did not run it
+        ran: [{ at: "src/a.ts:12", op: "int", result: "survived" }, { at: "src/b.ts:3", op: "bool", result: "load_error" }, { at: "src/c.ts:5", op: "int", result: "survived", cached: true }],
+        skipped: {},
+        sane: true,
+        ms: 10,
+      },
     });
     expect(githubAnnotations(open)).toEqual([
       "::warning title=green%3A unproven::nothing made it fail",
       "::warning file=src/a.ts,line=12,title=green%3A mutant survived::changing this line (int) left npm test green",
     ]);
+    expect(predicate(open).probes.mutants).toMatchObject({ placed: 3, ran: 2, killed: 0, survived: 1, cached: 1 });
+    expect(denominators(open)).toEqual(["denominator: green mutants generated n=3", "denominator: green mutants ran n=2", "denominator: green mutants compile error n=1", "denominator: green mutants cache hit n=1"]);
+    expect(denominators(report({}))).toEqual([]);
     expect(githubAnnotations(report({}))).toEqual(["::notice title=green%3A solid::the change's tests fail on the base"]);
     expect(githubSummary(report({}))).toMatch(/^### efaimo green: solid\n/);
   });
@@ -290,6 +303,8 @@ describe("GitHub output and the predicate", () => {
       mutate: {
         engine: { name: "StrykerJS", version: "10.1.1", inferred: false },
         eligible: 3,
+        generated: 5,
+        cacheHits: 0,
         ran: [row("src/label.ts:2", "unreached", "survived"), row("src/label.ts:2", "unreached"), row("src/label.ts:3", "unreached", "survived"), row("src/label.ts:4", "unreached", "survived"), row("src/label.ts:4", "other")],
         skipped: {},
         sane: true,
@@ -300,6 +315,7 @@ describe("GitHub output and the predicate", () => {
     const warn = (line: number) => `::warning file=src/label.ts,line=${line},title=green%3A no test was seen running this line::green's tripwire on this changed line did not go off in a full run of npm test`;
     expect(githubAnnotations(r)).toEqual(["::error title=green%3A hollow::no test was seen running the changed lines src/label.ts:2-4", warn(2), warn(3), warn(4)]);
     expect(predicate(r).probes.mutants).toEqual({ engine: { name: "StrykerJS", version: "10.1.1", inferred: false }, eligible: 3, placed: 5, ran: 3, killed: 0, survived: 3, sane: true });
+    expect(denominators(r)).toEqual(["denominator: green mutants generated n=5", "denominator: green mutants ran n=3", "denominator: green mutants uncovered n=4"]);
     expect(predicate(r).probes.reach).toEqual({ tripped: 3, marked: 0, refused: 1, pass: true, control: true, confirmed: true });
   });
 

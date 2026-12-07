@@ -785,7 +785,7 @@ program
   .option("--mutants <n>", "most mutants to try on changed lines", "10")
   .option("--mutation-report <file>", "use the mutants in a mutation-testing-report-schema JSON made elsewhere (StrykerJS, Stryker.NET, Stryker4s) before green's own")
   .option("--allow-network", "keep your proxy settings (by default the HTTP proxy variables point at a closed port, so clients that honor them cannot go out; raw sockets and DNS are not blocked, and this is not a firewall)")
-  .option("--no-cache", "judge again even when this tree, check and engine were judged before")
+  .option("--no-cache", "judge again even when this tree, check and engine were judged before, and read no mutant's earlier result")
   .option("--predicate <file>", "also write the verdict as an attestation predicate (type https://efaimo.com/green/v0)")
   .option("--json", "print JSON")
   .option("--no-color", "disable colors")
@@ -796,9 +796,12 @@ program
       "them. Variables whose names look like credentials are removed from the environment, and HOME, APPDATA and\n" +
       "the temp folder are moved into green's temporary folder.\n" +
       "Verdicts are kept in your cache folder (efaimo/green, or EFAIMO_GREEN_STORE), so the same tree is judged once.\n" +
-      "Mutants come from --mutation-report when given, else StrykerJS when the repository has it, else green's own; when the\n" +
-      "first two decide nothing, green's own fill in on the changed lines they missed. A mutant decides only after green\n" +
-      "ran it alone with the check; a --mutation-report result alone never does.\n" +
+      "Mutants come from --mutation-report when given, else StrykerJS (JavaScript and TypeScript lines) or mutmut 3.9 or\n" +
+      "later (Python lines, when the check runs pytest) when the repository has it, else green's own; when a borrowed engine\n" +
+      "decides nothing, green's own fill in on the changed lines it missed. A mutant decides only after green ran it alone\n" +
+      "with the check; a --mutation-report result alone never does. Green keeps each mutant's result, keyed on its function,\n" +
+      "the tests that ran and the lockfiles, and a later judgment runs the mutants it saw caught first; a result read back\n" +
+      "is marked cached and decides nothing. The mutation counts go to stderr as denominator: lines.\n" +
       "In GitHub Actions it also writes check annotations and a step summary.\n" +
       "exit: 0 no hollow green, or nothing to check · 1 a hollow green · 2 the check is red, or green cannot judge it",
   )
@@ -820,7 +823,9 @@ program
         const report = await runGreen({ cwd: dir, base: opts.base, head: opts.head, cmd: opts.cmd, budgetMs: budget * 1000, network: !!opts.allowNetwork, mutants: Math.floor(mutants), mutationReport: opts.mutationReport, cache: opts.cache, ui });
         if (opts.json) console.log(toJsonEnvelope("green", report));
         else ui!.verdict(report);
-        const { predicate, githubAnnotations, githubSummary } = await import("./green/emit.js");
+        const { predicate, githubAnnotations, githubSummary, denominators } = await import("./green/emit.js");
+        // on stderr, so --json's stdout stays one document; a ratchet reads both streams
+        for (const d of denominators(report)) console.error(d);
         if (opts.predicate) fs.writeFileSync(opts.predicate, JSON.stringify(predicate(report), null, 2) + "\n");
         if (process.env.GITHUB_ACTIONS === "true") {
           // workflow commands are read from the log, so they stay out of --json's stdout

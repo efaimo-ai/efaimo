@@ -1,0 +1,20 @@
+def clamp(n):
+    if n > 10:
+        return 0
+    return n
+
+
+def greet(name):
+    return "🙂" + name
+
+
+LIMIT = 3
+
+
+class Box:
+    def size(self, n):
+        return n * 2
+
+    def same(self, a, b):
+        return (a ==
+                b)

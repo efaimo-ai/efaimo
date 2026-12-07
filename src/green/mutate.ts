@@ -279,3 +279,62 @@ export function onlyInert(sides: Array<{ text: string; lines: number[]; python: 
   }
   return true;
 }
+
+export interface Header {
+  line: number;
+  indent: number;
+  text: string;
+}
+
+/**
+ * The lines that open the blocks around `line`, outermost first, read by indentation: each is the nearest code line
+ * above with less indentation than everything after it, and `line` itself comes last. A line that starts inside a
+ * string or a comment does not count.
+ * shortcut: indentation stands in for syntax, so code written flush left inside a block (a closing bracket aside) ends
+ * it early; parse the file when a real case needs that.
+ */
+export function outline(text: string, line: number, python: boolean): Header[] {
+  const mask = codeMask(text, python);
+  const lines = text.split("\n");
+  const starts = [0];
+  for (const l of lines) starts.push(starts.at(-1)! + l.length + 1);
+  const out: Header[] = [];
+  let min = Infinity;
+  for (let i = Math.min(line, lines.length) - 1; i >= 0 && min > 0; i--) {
+    const t = lines[i]!.replace(/\r$/, "");
+    const indent = t.length - t.trimStart().length;
+    if (indent === t.length || mask[starts[i]! + indent] !== 0) continue;
+    if (indent < min) {
+      out.unshift({ line: i + 1, indent, text: t });
+      min = indent;
+    }
+  }
+  return out;
+}
+
+/**
+ * The code a mutant at `offset` belongs to, as [a, b) of the text: its top-level function or, in a class, its method;
+ * at module level, the statement the line is in with the lines indented under it. Green's per-mutant cache keys on
+ * this (store.ts), so a mutant keeps its key while the code around that block changes.
+ */
+export function blockAt(text: string, offset: number, python: boolean): { a: number; b: number } {
+  const line = text.slice(0, offset).split("\n").length;
+  const hs = outline(text, line, python);
+  const cls = python ? /^class\b/ : /^(export\s+)?(default\s+)?(abstract\s+)?class\b/;
+  const h = hs.length > 1 && cls.test(hs[0]!.text) ? hs[1]! : hs[0];
+  const lines = text.split("\n");
+  const starts = [0];
+  for (const l of lines) starts.push(starts.at(-1)! + l.length + 1);
+  if (!h) return { a: starts[line - 1]!, b: Math.min(text.length, starts[line]! - 1) };
+  const mask = codeMask(text, python);
+  let end = h.line;
+  for (let i = h.line; i < lines.length; i++) {
+    const t = lines[i]!.replace(/\r$/, "");
+    const indent = t.length - t.trimStart().length;
+    // a blank line or one inside a string or comment does not end the block; a deeper line or a closing bracket at the header's depth is in it
+    if (indent === t.length || mask[starts[i]! + indent] !== 0) continue;
+    if (indent > h.indent || (indent === h.indent && /^[)\]}]/.test(t.trimStart()))) end = i + 1;
+    else break;
+  }
+  return { a: starts[h.line - 1]!, b: Math.min(text.length, starts[end]! - 1) };
+}

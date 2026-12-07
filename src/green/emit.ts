@@ -14,6 +14,7 @@ const tagOf = (r: GreenReport) => r.verdict.status;
  */
 export function predicate(r: GreenReport) {
   const mut = r.mutate;
+  const own = mut?.ran.filter((m) => !m.cached) ?? [];
   const spots = r.canary?.spots ?? [];
   return {
     engine: { name: "efaimo green", version: VERSION, rules: r.rules },
@@ -27,18 +28,20 @@ export function predicate(r: GreenReport) {
         ? { planted: spots.length, ...Object.fromEntries((["failed", "passed", "uncollected", "broken"] as const).map((k) => [k, spots.filter((s) => s.result === k).length])) }
         : null,
       reverse: r.reverse ? { cls: r.reverse.cls, stable: r.reverse.stable } : null,
-      // `ran` counts what green ran alone, the only results that decide; `placed` what the engine proposed
+      // `ran` counts what green ran alone here, the only results that decide; `placed` what the engine proposed
       mutants: mut
         ? {
             engine: mut.engine,
             eligible: mut.eligible,
             placed: mut.ran.length,
-            ran: mut.ran.filter((m) => m.result !== undefined).length,
-            killed: mut.ran.filter((m) => m.result === "killed").length,
-            survived: mut.ran.filter((m) => m.result === "survived").length,
+            ran: own.filter((m) => m.result !== undefined).length,
+            killed: own.filter((m) => m.result === "killed").length,
+            survived: own.filter((m) => m.result === "survived").length,
             sane: mut.sane,
             // mutants green's own mutator added after the engine's decided nothing; absent when there were none
             ...(mut.ran.some((m) => m.filled) ? { filled: mut.ran.filter((m) => m.filled).length } : {}),
+            // rows whose result is read back from green's per-mutant cache, which decide nothing; absent when there were none
+            ...(mut.ran.some((m) => m.cached) ? { cached: mut.ran.filter((m) => m.cached).length } : {}),
           }
         : null,
       // green's tripwires on changed lines: how many went off in one full run of the check, and whether it passed
@@ -50,6 +53,24 @@ export function predicate(r: GreenReport) {
     gaps: r.gaps,
     replay: r.replay,
   };
+}
+
+/**
+ * `denominator: <label> n=<int>` lines for the mutation probe (V3 3-2), none when it placed no mutant. Generated and
+ * ran are always there, so zero reads as nothing examined; uncovered (the engine says no test runs it), compile
+ * error, timeout and cache hit print when there is one, so a ratchet sees each kind appear and go.
+ */
+export function denominators(r: GreenReport): string[] {
+  const m = r.mutate;
+  if (!m) return [];
+  const own = m.ran.filter((x) => x.result !== undefined && !x.cached);
+  const kinds: Array<[string, number]> = [
+    ["uncovered", m.ran.filter((x) => x.reported === "unreached").length],
+    ["compile error", own.filter((x) => x.result === "load_error").length],
+    ["timeout", own.filter((x) => x.result === "timeout").length],
+    ["cache hit", m.cacheHits],
+  ];
+  return [["generated", m.generated] as const, ["ran", own.length] as const, ...kinds.filter(([, n]) => n > 0)].map(([k, n]) => `denominator: green mutants ${k} n=${n}`);
 }
 
 // GitHub workflow commands: the message escapes %, CR and LF; a property also escapes : and ,
@@ -79,7 +100,7 @@ export function githubAnnotations(r: GreenReport): string[] {
       out.push(`::warning file=${prop(p.file)},line=${p.line},title=${prop("green: no test was seen running this line")}::${msg(`green's tripwire on this changed line did not go off in a full run of ${r.check?.label ?? "the check"}`)}`);
     }
   } else if ((s === "hollow" || s === "unproven") && r.mutate) {
-    for (const m of r.mutate.ran.filter((x) => x.result === "survived")) {
+    for (const m of r.mutate.ran.filter((x) => x.result === "survived" && !x.cached)) {
       const p = at(m.at);
       out.push(`::warning file=${prop(p.file)},line=${p.line},title=${prop("green: mutant survived")}::${msg(`changing this line (${m.op}) left ${r.check?.label ?? "the check"} green`)}`);
     }

@@ -1,0 +1,87 @@
+{
+    "exit_code_by_key": {
+        "pkg.clamp.x_clamp__mutmut_1": 1,
+        "pkg.clamp.x_clamp__mutmut_2": 0,
+        "pkg.clamp.x_clamp__mutmut_3": 0,
+        "pkg.clamp.x_greet__mutmut_1": 33,
+        "pkg.clamp.x_greet__mutmut_2": 33,
+        "pkg.clamp.x\u01c1Box\u01c1size__mutmut_1": 1,
+        "pkg.clamp.x\u01c1Box\u01c1size__mutmut_2": 1,
+        "pkg.clamp.x\u01c1Box\u01c1same__mutmut_1": 33
+    },
+    "hash_by_function_name": {
+        "x_clamp": "2485d2c4f302",
+        "x_greet": "76e93476689a",
+        "x\u01c1Box\u01c1size": "958e29dbccfe",
+        "x\u01c1Box\u01c1same": "c89c2a3ae746"
+    },
+    "type_check_error_by_key": {},
+    "durations_by_key": {
+        "pkg.clamp.x\u01c1Box\u01c1size__mutmut_1": 2.386514,
+        "pkg.clamp.x\u01c1Box\u01c1size__mutmut_2": 2.386738,
+        "pkg.clamp.x_clamp__mutmut_2": 2.383429,
+        "pkg.clamp.x_clamp__mutmut_1": 2.390932,
+        "pkg.clamp.x_clamp__mutmut_3": 2.399808
+    },
+    "estimated_durations_by_key": {
+        "pkg.clamp.x_greet__mutmut_1": 0,
+        "pkg.clamp.x_greet__mutmut_2": 0,
+        "pkg.clamp.x\u01c1Box\u01c1same__mutmut_1": 0,
+        "pkg.clamp.x\u01c1Box\u01c1size__mutmut_1": 0.00018390000332146883,
+        "pkg.clamp.x\u01c1Box\u01c1size__mutmut_2": 0.00018390000332146883,
+        "pkg.clamp.x_clamp__mutmut_1": 0.00023629999486729503,
+        "pkg.clamp.x_clamp__mutmut_2": 0.00023629999486729503,
+        "pkg.clamp.x_clamp__mutmut_3": 0.00023629999486729503
+    },
+    "source_span_by_key": {
+        "pkg.clamp.x_clamp__mutmut_1": [
+            2,
+            8,
+            2,
+            13
+        ],
+        "pkg.clamp.x_clamp__mutmut_2": [
+            2,
+            11,
+            2,
+            13
+        ],
+        "pkg.clamp.x_clamp__mutmut_3": [
+            3,
+            15,
+            3,
+            16
+        ],
+        "pkg.clamp.x_greet__mutmut_1": [
+            8,
+            11,
+            8,
+            21
+        ],
+        "pkg.clamp.x_greet__mutmut_2": [
+            8,
+            11,
+            8,
+            14
+        ],
+        "pkg.clamp.x\u01c1Box\u01c1size__mutmut_1": [
+            16,
+            15,
+            16,
+            20
+        ],
+        "pkg.clamp.x\u01c1Box\u01c1size__mutmut_2": [
+            16,
+            19,
+            16,
+            20
+        ],
+        "pkg.clamp.x\u01c1Box\u01c1same__mutmut_1": [
+            19,
+            17,
+            20,
+            17
+        ]
+    },
+    "removed_span_by_key": {}
+}

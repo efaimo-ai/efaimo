@@ -102,14 +102,17 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install pytest==9.1.0
+      # mutmut is not a dependency of this repository; the zoo links this virtualenv in as the judged repository's .venv
+      - run: python -m venv "$RUNNER_TEMP/mutmut" && "$RUNNER_TEMP/mutmut/bin/pip" install pytest==9.1.0 mutmut==3.10.0
       # jest is not a dependency of this repository; the zoo reads it from GREEN_ZOO_JEST
       - run: npm install --prefix "$RUNNER_TEMP/jest" --no-audit --no-fund jest@30.5.2
       - run: pnpm install --frozen-lockfile
-      - name: green zoo with jest, StrykerJS and pytest
+      - name: green zoo with jest, StrykerJS, pytest and mutmut
         env:
           GREEN_ZOO_JEST: ${{ runner.temp }}/jest/node_modules/jest
+          GREEN_ZOO_MUTMUT: ${{ runner.temp }}/mutmut
           EFAIMO_GREEN_STRYKER: "1"
-        # The suites skip a runner they cannot find. This job installs all three, so a skip here means an
+        # The suites skip a runner they cannot find. This job installs all four, so a skip here means an
         # install went wrong, and the job would otherwise stay green without judging what it is for.
         run: |
           pnpm exec vitest run test/green.test.ts test/green.zoo.test.ts test/green.levels.test.ts --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/runners.json"
