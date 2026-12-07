@@ -15,7 +15,7 @@ import { makeSandbox, onSignal } from "../src/green/sandbox.js";
 import { decide, exitCode, mutantEvidence, type Evidence } from "../src/green/verdict.js";
 import { PrettyUi, wrap } from "../src/green/render.js";
 import { spans, toConfirm, type GreenReport } from "../src/green/green.js";
-import { findStryker, loadReport, mapMutmut, mapStatus, mutmutModule, mutmutName, mutmutProposed, mutmutReadable, onChangedLines, parseReport, strykerRanges, type Reported } from "../src/green/engine.js";
+import { findStryker, loadReport, mapMutmut, mapStatus, mutmutDecorated, mutmutModule, mutmutName, mutmutProposed, mutmutReadable, onChangedLines, parseReport, strykerRanges, type Reported } from "../src/green/engine.js";
 import { plant, readMarks, throwAt, trip, trippable, tripwireSpots } from "../src/green/tripwire.js";
 
 const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "mutation-report", "stryker.json");
@@ -522,6 +522,10 @@ describe("green mutation engines", () => {
     // a nested function is its outer function's, and a docstring written flush left does not end the function
     expect(mutmutName('def outer(n):\n    """doc\nflush left\n    """\n    def inner():\n        return n + 1\n    return inner()\n', 6)).toBe("x_outer");
     expect(["pkg/clamp.py", "src/pkg/__init__.py", "__init__.py"].map(mutmutModule)).toEqual(["pkg.clamp", "pkg", "__init__"]);
+    // mutmut leaves a decorated function alone, but for one with a lone @staticmethod or @classmethod: no name, so no run that matches nothing
+    const deco = 'import functools\n\n@functools.cache\ndef a(n):\n    return n\n\nclass C:\n    @staticmethod\n    def s(n):\n        return n\n\n    @app.get(\n        "/p",\n    )\n    def p(self):\n        return 1\n';
+    expect([5, 10, 16].map((l) => mutmutName(deco, l))).toEqual([null, "xǁCǁs", null]);
+    expect([5, 10, 16].map((l) => mutmutDecorated(deco, l))).toEqual([true, false, true]);
   });
 
   it("keys a mutant on its function: the same when code around it moves or changes, another when the function, the mutant or the run's inputs change", () => {

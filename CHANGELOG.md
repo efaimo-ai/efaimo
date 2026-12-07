@@ -42,7 +42,11 @@ All notable changes to efaimo are documented here. Format follows
   `--mutation-report`, then StrykerJS for JavaScript and TypeScript lines and
   mutmut for Python lines, then green's own, which still fill in when a
   borrowed engine decides nothing. With an older mutmut, or none, a gap line
-  says so. mutmut 3.10.0 was run on Windows 11 with Python 3.14.
+  says so, as it does for changed Python lines mutmut does not take: in a
+  decorated function (mutmut leaves those alone, but for a lone
+  `@staticmethod` or `@classmethod`), outside the folder where mutmut is set
+  up, or in a change whose mutants a report or StrykerJS already placed.
+  mutmut 3.10.0 was run on Windows 11 with Python 3.14.
 - A per-mutant cache in green's store (`mutants.json`). The key is the
   function or block the mutant is in, the mutation itself, the test files
   that ran, the lockfiles, the check and the runner with its version. A later

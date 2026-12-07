@@ -8,7 +8,7 @@ import { resolveCheck, type Check, type RunnerStep } from "./check.js";
 import { explainMissing, type Cause } from "./cause.js";
 import { deafCause, deafHints, type Hints } from "./hints.js";
 import { diffLines, langOf, liveLines, mutantsFor, onlyInert, sameCode } from "./mutate.js";
-import { findMutmut, findStryker, loadReport, mutmutModule, mutmutName, mutmutProposed, mutmutReadable, onChangedLines, parseReport, runMutmut, runStryker, strykerRanges, type Proposed, type Reported } from "./engine.js";
+import { findMutmut, findStryker, loadReport, mutmutDecorated, mutmutModule, mutmutName, mutmutProposed, mutmutReadable, onChangedLines, parseReport, runMutmut, runStryker, strykerRanges, type Proposed, type Reported } from "./engine.js";
 import { GreenError, runProc, type Proc } from "./proc.js";
 import { ADAPTERS, goTests, goUnbuilt, type Adapter, type FileResult, type RunReport } from "./runners.js";
 import { makeSandbox, type Sandbox } from "./sandbox.js";
@@ -792,14 +792,20 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
       // mutmut takes the Python lines the same way when the check runs pytest and nothing before it placed mutants,
       // on the functions that hold a changed line (mutant names `<module>.<function>__mutmut_*`)
       const py = live.filter((l) => l.lang === "py");
+      if (placed && py.length && mutmut) j.gaps.push(`${placed.engine.inferred ? "the mutation report" : placed.engine.name} placed the mutants, so mutmut placed none on the ${plural(py.length, "changed Python line")}`);
       if (!placed && py.length && pyEnv) {
         const rel = (f: string) => path.posix.relative(mutmut?.dir ?? "", f);
         const mine = py.filter((l) => !rel(l.file).startsWith(".."));
+        const decorated = mine.filter((l) => mutmutDecorated(pool.get(l.file)!.text, l.line)).length;
         const named = mine.map((l) => [l.file, mutmutName(pool.get(l.file)!.text, l.line)] as const).filter(([, n]) => n);
         const patterns = [...new Set(named.map(([f, n]) => `${mutmutModule(rel(f))}.${n}__mutmut_*`))];
+        const leftOut = [
+          decorated ? `${plural(decorated, "changed Python line")} in a decorated function, which mutmut does not mutate` : "",
+          mine.length < py.length ? `${plural(py.length - mine.length, "changed Python line")} outside ${mutmut?.dir}, where mutmut is set up` : "",
+        ].filter(Boolean);
         if (!mutmut) j.gaps.push("mutmut is not installed here, so green's own mutator placed the mutants");
         else if (!mutmutReadable(mutmut.version)) j.gaps.push(`mutmut ${mutmut.version} is installed, and green reads mutmut 3.9 or later, the first to record where each mutant is, so green's own mutator placed the mutants`);
-        else if (!patterns.length) j.gaps.push("no changed Python line is in a function or method, the code mutmut mutates, so green's own mutator placed the mutants");
+        else if (!patterns.length) j.gaps.push(`no changed Python line is in a function or method mutmut mutates${leftOut.length ? ` (${leftOut.join("; ")})` : ""}, so green's own mutator placed the mutants`);
         else {
           ui?.step("mutate", plural(py.length, "changed line"));
           stepped = true;
@@ -809,8 +815,10 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
           if ("files" in r) {
             const got = [...r.files].flatMap(([f, m]) => mutmutProposed(f, pool.get(f)!.text, m, added.get(f) ?? []));
             const cands = from(got);
-            if (toConfirm(cands).length) placed = { engine: { name: "mutmut", version: mutmut.version, inferred: false }, eligible: py.length, skipped, cands };
-            else none = got.length;
+            if (toConfirm(cands).length) {
+              placed = { engine: { name: "mutmut", version: mutmut.version, inferred: false }, eligible: py.length, skipped, cands };
+              for (const l of leftOut) j.gaps.push(`${l}, took no mutant`);
+            } else none = got.length;
           }
           fellBack("mutmut", "failed" in r ? r.failed : null, none);
         }

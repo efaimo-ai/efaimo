@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { GreenError, runProc } from "./proc.js";
-import { outline, type LiveLine } from "./mutate.js";
+import { outline, type Header, type LiveLine } from "./mutate.js";
 
 export type Reported = "killed" | "survived" | "unreached" | "other" | "skipped";
 
@@ -294,13 +294,40 @@ const PY_DEF = /^(?:async\s+)?def\s+([\p{L}_][\p{L}\p{N}_]*)/u;
  * top-level class, null where mutmut mutates nothing (module level, a class body, a nested class).
  */
 export function mutmutName(text: string, line: number): string | null {
+  const d = mutmutDef(text, line);
+  return d && !decorated(text, d.def) ? d.name : null;
+}
+
+function mutmutDef(text: string, line: number): { name: string; def: Header } | null {
   const [top, next] = outline(text, line, "py");
   if (!top || top.indent) return null;
   const f = PY_DEF.exec(top.text)?.[1];
-  if (f) return `x_${f}`;
+  if (f) return { name: `x_${f}`, def: top };
   const c = /^class\s+([\p{L}_][\p{L}\p{N}_]*)/u.exec(top.text)?.[1];
   const m = next && PY_DEF.exec(next.text.trimStart())?.[1];
-  return c && m ? `xǁ${c}ǁ${m}` : null;
+  return c && m ? { name: `xǁ${c}ǁ${m}`, def: next! } : null;
+}
+
+/** mutmut 3.10 leaves a decorated function alone, unless its one decorator is a bare @staticmethod or @classmethod. */
+function decorated(text: string, def: Header): boolean {
+  const lines = text.split("\n");
+  const found: string[] = [];
+  for (let i = def.line - 2; i >= 0; i--) {
+    const t = lines[i]!.replace(/\r$/, "");
+    const s = t.trimStart();
+    if (!s) break;
+    // a decorator's arguments written over several lines
+    if (t.length - s.length > def.indent || /^[)\]}]/.test(s)) continue;
+    if (!s.startsWith("@")) break;
+    found.push(s.trim());
+  }
+  return found.length > 0 && !(found.length === 1 && /^@(staticmethod|classmethod)\s*(#.*)?$/.test(found[0]!));
+}
+
+/** True when the Python line is in a function mutmut would name, and mutmut leaves that function alone for its decorator. */
+export function mutmutDecorated(text: string, line: number): boolean {
+  const d = mutmutDef(text, line);
+  return !!d && decorated(text, d.def);
 }
 
 /** The module part of a mutmut key for a file, as paths from where mutmut runs (mutmut's get_mutant_name). */

@@ -577,6 +577,36 @@ describe.skipIf(!MUTMUT_VENV)("green zoo: mutmut (skipped unless GREEN_ZOO_MUTMU
     expect([narrow.cache?.hit, narrow.verdict.status, narrow.verdict.code], narrow.verdict.reason).toEqual([false, "unproven", "G2"]);
     expect(predicate(narrow).probes.mutants).toMatchObject({ ran: 1, survived: 1, cached: 2 });
   });
+
+  it("says why mutmut placed nothing: a decorated function, lines outside where mutmut is set up, a mutation report that placed the mutants", { timeout: 600_000 }, async () => {
+    const calc = (body: string) => `import functools\n\n\n@functools.cache\ndef double(n):\n    return ${body}\n`;
+    const z = zoo(
+      {
+        ".gitignore": "node_modules\n.venv\n",
+        "api/pyproject.toml": '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n\n[tool.mutmut]\nsource_paths = ["pkg"]\n',
+        "api/pkg/__init__.py": "",
+        "api/pkg/calc.py": calc("n * 2"),
+        "api/tests/test_calc.py": "from pkg.calc import double\n\ndef test_double():\n    assert double(2) == 4\n",
+        "tools/gen.py": "def gen(n):\n    return n\n",
+      },
+      { vitest: false, venv: MUTMUT_VENV! },
+    );
+    const api = path.join(z.dir, "api");
+    z.commit({ "api/pkg/calc.py": calc("n + n") });
+    const deco = await judge(z.dir, { cwd: api, budgetMs: 300_000 });
+    expect.soft(deco.gaps).toContain("no changed Python line is in a function or method mutmut mutates (1 changed Python line in a decorated function, which mutmut does not mutate), so green's own mutator placed the mutants");
+    z.commit({ "tools/gen.py": "def gen(n):\n    return n + 1\n" });
+    const outside = await judge(z.dir, { cwd: api, base: "HEAD^", budgetMs: 300_000 });
+    expect.soft(outside.gaps).toContain("no changed Python line is in a function or method mutmut mutates (1 changed Python line outside api, where mutmut is set up), so green's own mutator placed the mutants");
+    z.commit({ "src/lab.mjs": LAB, "api/pkg/calc.py": calc("2 * n") });
+    const mixed = await judge(z.dir, { cwd: api, base: "HEAD^", budgetMs: 300_000, mutationReport: labReport("mutmut-mixed", "Survived") });
+    expect.soft(mixed.gaps).toContain("the mutation report placed the mutants, so mutmut placed none on the 1 changed Python line");
+    // beside a function mutmut does mutate, the decorated one's line takes none, and says so
+    z.commit({ "api/pkg/calc.py": calc("n * 2") + "\n\ndef triple(n):\n    return n * 3\n", "api/tests/test_triple.py": "from pkg.calc import triple\n\ndef test_triple():\n    assert triple(2) == 6\n" });
+    const both = await judge(z.dir, { cwd: api, base: "HEAD^", budgetMs: 300_000 });
+    expect.soft(both.mutate?.engine.name).toBe("mutmut");
+    expect.soft(both.gaps).toContain("1 changed Python line in a decorated function, which mutmut does not mutate, took no mutant");
+  });
 });
 
 // One real StrykerJS run, with @stryker-mutator/core and its vitest runner fetched from the npm registry into the
