@@ -1,6 +1,20 @@
 import fs from "node:fs";
 import path from "node:path";
 
+/** Break text into lines of at most `width` characters at spaces; a longer word keeps its own line. */
+export function wrap(text: string, width: number): string[] {
+  const lines: string[] = [];
+  let cur = "";
+  for (const w of text.split(" ")) {
+    if (cur && (cur + " " + w).length > width) {
+      lines.push(cur);
+      cur = w;
+    } else cur = cur ? cur + " " + w : w;
+  }
+  lines.push(cur);
+  return lines;
+}
+
 /** Split a command string into command + args, honoring single/double quotes. */
 export function parseCommandString(input: string): { command: string; args: string[] } {
   const tokens: string[] = [];

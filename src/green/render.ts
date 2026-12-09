@@ -2,23 +2,13 @@ import pc from "picocolors";
 import { spans, type GreenReport, type GreenUi } from "./green.js";
 import { short } from "./change.js";
 import { hintAt } from "./hints.js";
+import { wrap } from "../util/misc.js";
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const secs = (ms: number) => (ms / 1000).toFixed(1) + "s";
 const pad = (s: string, n: number) => s + " ".repeat(Math.max(1, n - s.length));
 
-export function wrap(text: string, width: number): string[] {
-  const lines: string[] = [];
-  let cur = "";
-  for (const w of text.split(" ")) {
-    if (cur && (cur + " " + w).length > width) {
-      lines.push(cur);
-      cur = w;
-    } else cur = cur ? cur + " " + w : w;
-  }
-  lines.push(cur);
-  return lines;
-}
+export { wrap };
 
 /**
  * The terminal view: a header, one line per probe as it finishes, then the

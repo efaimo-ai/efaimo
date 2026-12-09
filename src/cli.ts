@@ -37,6 +37,7 @@ import { renderCheckMarkdown, renderDiffMarkdown, renderFindMarkdown, renderSkil
 import { gradeBadgeSpec, makeBadgeSvg, toShieldsEndpoint, weighBadgeSpec } from "./reporters/badge.js";
 import { loadDotEnv } from "./util/dotenv.js";
 import { safeText } from "./util/safeText.js";
+import { wrap } from "./util/misc.js";
 import type { CheckReport, ServerWeighResult, WeighResult, ToolDef} from "./core/types.js";
 
 // Load a local .env before any command reads a key. Shell env always wins.
@@ -800,17 +801,7 @@ program
   .addHelpText("after", () => {
     // wrapped to the terminal the way commander wraps the options above, so an 80-column terminal breaks no word
     const width = Math.max(40, process.stdout.columns || 80);
-    const fill = (text: string) => {
-      const out: string[] = [];
-      let cur = "";
-      for (const w of text.split(" ")) {
-        if (cur && (cur + " " + w).length > width) {
-          out.push(cur);
-          cur = w;
-        } else cur = cur ? cur + " " + w : w;
-      }
-      return [...out, cur].join("\n");
-    };
+    const fill = (text: string) => wrap(text, width).join("\n");
     return (
       "\n" +
       [
