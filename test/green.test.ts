@@ -72,7 +72,7 @@ describe("green verdict rules", () => {
   it("H3 only on green's own tripwires: three or more on changed lines, none went off, the control did, the run with them passed, and so did one with the lines throwing", () => {
     const silent = { tripped: 3, marked: 0, pass: true, control: true, confirmed: true };
     const v = decide(ev({ reach: silent }));
-    expect([v.status, v.code, v.rule, v.level, exitCode(v)]).toEqual(["hollow", "H3", "h3-unreached@1", 2, 1]);
+    expect([v.status, v.code, v.rule, v.level, exitCode(v)]).toEqual(["hollow", "H3", "h3-unreached@2", 2, 1]);
     // before H4: the tests pass on the base too, and the reason is that nothing reaches the lines
     const h4 = { reverse: { cls: "pass" as const, stable: true }, mutants: { killed: 0, survived: 3, other: 0, sane: true } };
     expect(decide(ev({ ...h4, reach: silent })).code).toBe("H3");
@@ -281,7 +281,7 @@ describe("green check resolution", () => {
   it("says when go list gave no answer about which Go files this machine builds", () => {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), "green-golist-"));
     // a flag go does not know: go list stops before it lists anything, and where go is missing the spawn fails
-    expect(goUnbuilt(d, d, [], ["calc/x_linux.go"], { ...process.env, GOFLAGS: "-efaimo-no-such-flag" })).toEqual({ here: null, files: [] });
+    expect(goUnbuilt(d, d, [], ["calc/x_linux.go"], { ...process.env, GOFLAGS: "-efaimo-no-such-flag" })).toEqual({ here: null, files: [], nowhere: [] });
     fs.rmSync(d, { recursive: true, force: true });
   });
 });
@@ -680,6 +680,12 @@ describe("green tripwires", () => {
     // a func literal's body, a line continued after an operator, a raw string's lines, a literal of func values,
     // a line after x++, a goroutine's body
     expect(goAt("package calc\n\nfunc g(xs []int) {\n\tsort(xs, func(i, j int) bool {\n\t\treturn xs[i] <\n\t\t\txs[j]\n\t})\n\ts := `a\n{\nb`\n\t_ = s\n\tfs := []func(){\n\t\tnil,\n\t}\n\t_ = fs\n\ti++\n\tgo func() {\n\t\ti--\n\t}()\n}\n")).toEqual([4, 5, 8, 11, 12, 15, 16, 17, 18]);
+    // the statement after a lone label takes none (the label would go to the tripwire and `continue outer` would not
+    // compile); the label line itself, and `default:` and case lines' statements, still do
+    expect(goAt("package calc\n\nfunc count(xs [][]int) int {\n\tn := 0\nouter:\n\tfor _, row := range xs {\n\t\tfor _, v := range row {\n\t\t\tif v < 0 {\n\t\t\t\tcontinue outer\n\t\t\t}\n\t\t\tn++\n\t\t}\n\t}\n\treturn n\n}\n")).toEqual([4, 5, 7, 8, 9, 11, 14]);
+    // a comment before an if with an init statement, a case whose expressions start on the next line, a range over
+    // a literal of an anonymous struct type: the bodies take tripwires, the literal and the case's expressions do not
+    expect(goAt("package calc\n\nfunc h(m map[string]int, t int) int {\n\t// see [Doc]; a comment\n\tif v, ok := m[\"a\"]; ok {\n\t\tt += v\n\t}\n\tswitch t {\n\tcase\n\t\t1, 2:\n\t\tt++\n\t}\n\tfor _, p := range []struct{ a int }{\n\t\t{1},\n\t} {\n\t\tt += p.a\n\t}\n\treturn t\n}\n")).toEqual([5, 6, 8, 11, 13, 16, 18]);
     // no package clause, or brackets that do not balance: none in that file
     expect(goAt("func f() {\n\tx := 1\n}\n")).toEqual([]);
     expect(goAt("package a\n\nfunc f() {\n\tx := (1\n\ty := 2\n}\n")).toEqual([]);

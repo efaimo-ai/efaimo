@@ -302,7 +302,7 @@ describe("GitHub output and the predicate", () => {
   it("puts a warning on each changed line whose tripwire stayed silent, and the predicate counts only what green ran", () => {
     const row = (at: string, reported: "unreached" | "other", result?: string) => ({ at, op: "EqualityOperator", reported, ...(result ? { result } : {}) });
     const r = report({
-      verdict: { status: "hollow", code: "H3", rule: "h3-unreached@1", level: 2, reason: "no test was seen running the changed lines src/label.ts:2-4" },
+      verdict: { status: "hollow", code: "H3", rule: "h3-unreached@2", level: 2, reason: "no test was seen running the changed lines src/label.ts:2-4" },
       mutate: {
         engine: { name: "StrykerJS", version: "10.1.1", inferred: false },
         eligible: 3,

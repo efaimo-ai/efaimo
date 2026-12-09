@@ -16,6 +16,6 @@
   "expect": {
     "status": "hollow",
     "code": "H3",
-    "rule": "h3-unreached@1"
+    "rule": "h3-unreached@2"
   }
 }

@@ -102,7 +102,7 @@ export function decide(e: Evidence): Verdict {
   const w = e.reach;
   const m = e.mutants;
   if (w?.pass && w.control && w.confirmed && w.tripped >= 3 && w.marked === 0 && !m?.killed && !m?.reached && m?.sane !== false && e.reverse?.cls !== "assert") {
-    return { status: "hollow", code: "H3", rule: "h3-unreached@1", level: 2 };
+    return { status: "hollow", code: "H3", rule: "h3-unreached@2", level: 2 };
   }
   if (e.reverse?.cls === "pass" && e.reverse.stable && e.mutants?.sane && e.mutants.killed === 0 && e.mutants.survived >= 3) {
     return { status: "hollow", code: "H4", rule: "h4-indifferent@1", level: 2 };

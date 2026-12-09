@@ -41,8 +41,10 @@ All notable changes to efaimo are documented here. Format follows
   gap line says to judge it again where CI builds it. When `go list` gives
   no answer here, a gap line says green could not tell. Only those eight
   ports are asked: a file that only another port builds (`_plan9.go`) reads
-  as built nowhere, so a changed test file there counts as never run (H1) and
-  a changed source file takes mutants. This machine's own port is not asked
+  as built nowhere, as does a `//go:build ignore` generator, so a changed test
+  file there counts as never run (H1) and a changed source file takes mutants
+  but no tripwire, so it cannot make the change H3; a gap line names it. This
+  machine's own port is not asked
   with cgo flipped, so a changed `//go:build windows && !cgo` file on Windows
   with cgo on still takes mutants. Of a Makefile's `test` target green reads
   the recipe and the Makefile's simple variables, not its prerequisites
@@ -90,12 +92,17 @@ All notable changes to efaimo are documented here. Format follows
   `green mutants <kind>` for what the mutation probe generated and ran, and
   for uncovered, compile error, timeout and cache hit when there are any.
 - Four Go cases in the Green Levels zoo (`spec/green-levels`): H1 for a test
-  in a nested module, H3, H4, and G3 by a mutant. The rules did not change.
+  in a nested module, H3, H4, and G3 by a mutant.
 - `efaimo green --help` names the runners it reads and wraps its notes to
   the terminal, 80 columns when the output is not one.
 
 ### Changed
 
+- Green Levels rule 7 (H3) takes Go source files that some first-class Go
+  port builds beside JavaScript and TypeScript modules, so the same Go
+  change can get another verdict than under 0.7.1, and the rule's id is now
+  `h3-unreached@2`. `h3-unreached@1` was the same rule over JavaScript and
+  TypeScript modules only.
 - The MCP Registry listing has a title, `efaimo`, and its description says
   what `efaimo mcp --green` adds. The npm package's homepage is
   https://efaimo.com.

@@ -45,12 +45,12 @@ A judge decides in this order and stops at the first verdict that applies.
 | 4 | hollow | H1 | The check passed, but it ran no tests at all, or at least one changed test file was never collected. |
 | 5 | hollow | H2 | A canary that failed did not turn the check's exit code red, as run or as the repository writes the check, or a canary was reported as passing. |
 | 6 | solid | G3 | A canary showed the check can go red, and then either the change's tests failed on the base source on an assertion, the same way twice, or a mutant of a changed line made the check fail and the clean tree passed again. |
-| 7 | hollow | H3 | A tripwire, a statement put at the start of a changed line that records that it ran, went on at least 3 changed lines of plain JavaScript or TypeScript modules (never JSX, TSX or other markup files) or of Go source files (never `_test.go` files), and a full run of the check with them in place passed with none of them going off, while a control tripwire in a passing test of green's own, in a folder the run reaches, went off in that same run. Then a throw went on each of those silent lines, all at once, and one more full run of the check still passed. No engine's coverage decides this, and an engine that says a test reaches a changed line holds it back. The reverse-apply did not fail on an assertion, and where mutants ran, the clean tree passed again. |
+| 7 | hollow | H3 | A tripwire, a statement put at the start of a changed line that records that it ran, went on at least 3 changed lines of plain JavaScript or TypeScript modules (never JSX, TSX or other markup files) or of Go source files that some first-class Go port builds (never `_test.go` files), and a full run of the check with them in place passed with none of them going off, while a control tripwire in a passing test of green's own, in a folder the run reaches, went off in that same run. Then a throw went on each of those silent lines, all at once, and one more full run of the check still passed. No engine's coverage decides this, and an engine that says a test reaches a changed line holds it back. The reverse-apply did not fail on an assertion, and where mutants ran, the clean tree passed again. |
 | 8 | hollow | H4 | The change's tests also pass on the base source, the same way twice. At least 3 mutants of changed lines ran and survived (the check passed with each), none made the check fail, and the clean tree passed. |
 | 9 | unproven | G2 | Anything else. The check can fail, and nothing has yet shown that it guards this change. |
 
 Each rule has an id with a version: `nothing-to-check@1`, `h1-empty@1`, `h2-deaf@1`, `g3-rev-assert@1`,
-`g3-mutant-killed@1`, `h3-unreached@1`, `h4-indifferent@1`. A rule that changes meaning gets a new version,
+`g3-mutant-killed@1`, `h3-unreached@2`, `h4-indifferent@1`. A rule that changes meaning gets a new version,
 and a verdict names the rule that decided it, so two judges that disagree can point at the rule.
 
 A command-line judge should exit 0 when nothing is hollow (nothing to check included), 1 for a hollow
@@ -144,5 +144,6 @@ for that runner. Calling a solid case hollow is the worst miss.
   and H4 (they were D1, D2 and D4 in the first internal draft). H3 is new. The zoo is published with the
   rules.
 - 2026-12-09: four Go cases join the zoo (`h1-nested-module-go`, `h3-unreached-go`, `h4-indifferent-go`,
-  `solid-mutant-go`). Rule 7 names Go source files beside JavaScript and TypeScript modules, so a Go change can
-  be H3; what H3 asks of a line is the same, so its id stays `h3-unreached@1`.
+  `solid-mutant-go`). Rule 7 takes Go source files that some first-class Go port builds beside JavaScript and
+  TypeScript modules, so a Go change can be H3, and the same Go input can get another verdict than before: its id
+  is now `h3-unreached@2`. `h3-unreached@1` was the same rule over plain JavaScript and TypeScript modules only.

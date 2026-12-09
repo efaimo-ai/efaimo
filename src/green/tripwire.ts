@@ -38,9 +38,12 @@ export function trippable(file: string): boolean {
 // a Go line that starts like this continues a statement or cannot follow one (`else` never starts a line in Go that compiles)
 const GO_NO_START = /^(?:[.)\],:;}=]|(?:case|default)\b)/;
 
-/** Go ends a statement at a line break after these tokens: an identifier, a keyword such as return, a literal, `)`, `]`, `}`, `++` or `--`. */
-function goEnds(last: string, prev: string): boolean {
-  return /[\w"')\]}]/.test(last) || ((last === "+" || last === "-") && prev === last);
+// the keywords after which a line break does not end a Go statement (all but break, continue, fallthrough and return)
+const GO_GOES_ON = /^(?:case|chan|const|default|defer|else|for|func|go|goto|if|import|interface|map|package|range|select|struct|switch|type|var)$/;
+
+/** Go ends a statement at a line break after these tokens: an identifier, a keyword such as return, a literal, `)`, `]`, `}`, `++` or `--`; `word` is the last token when it is a word. */
+function goEnds(last: string, prev: string, word: string): boolean {
+  return (/[\w"')\]}]/.test(last) && !GO_GOES_ON.test(word)) || ((last === "+" || last === "-") && prev === last);
 }
 
 /**
@@ -48,12 +51,14 @@ function goEnds(last: string, prev: string): boolean {
  * too, unless the func is the element type of a slice or map literal), the block of if, for, switch, select or else,
  * a bare block, or else a composite literal.
  */
-function goBraceKind(head: string, outer: Open | undefined): Open {
+function goBraceKind(head: string, outer: Open | undefined, afterType = false): Open {
   if (outer === "t") return "t";
   const h = head.trim();
   if (/\b(?:struct|interface)$/.test(h)) return "t";
   const f = h.search(/\bfunc\b(?![\s\S]*\bfunc\b)/);
   if (f >= 0) return /\]\s*$/.test(h.slice(0, f)) ? "o" : "b";
+  // `range []struct{ a int }{...} {`: a brace right after a struct or interface type opens a literal of it
+  if (afterType) return "o";
   if (outer !== undefined && outer !== "b") return "o";
   if (!h) return "b";
   // `range []int{1, 2} {`: a literal of a slice, array or map type may stand in a header without parentheses
@@ -78,12 +83,17 @@ function goSpots(text: string, lines: number[]): { spots: Array<{ line: number; 
   const mask = codeMask(text, "go");
   if (goPackageEnd(text, mask) < 0) return none;
   const want = new Set(lines);
-  const ctx = new Map<number, { top: Open | undefined; last: string; prev: string; inside: boolean }>();
+  const ctx = new Map<number, { top: Open | undefined; last: string; prev: string; word: string; inside: boolean }>();
   // each open bracket, and where the statement it stands in began: a type, a literal or an expression's func body
   // closes back into that statement
   const stack: Array<{ kind: Open; head: number }> = [];
+  // the code between two offsets, comments and literals blanked
+  const codeIn = (a: number, b: number) => [...text.slice(a, b)].map((ch, i) => (mask[a + i] === 0 ? ch : " ")).join("");
   let last = "";
   let prev = "";
+  let word = "";
+  let wordEnd = -1;
+  let typeClosed = false;
   let headAt = 0;
   let line = 1;
   const top = () => stack.at(-1)?.kind;
@@ -92,20 +102,23 @@ function goSpots(text: string, lines: number[]): { spots: Array<{ line: number; 
     const c = text[k]!;
     if (c === "\n") {
       line++;
-      if (want.has(line)) ctx.set(line, { top: top(), last, prev, inside: mask[k] !== 0 });
-      if (mask[k] === 0 && atStmt() && goEnds(last, prev)) headAt = k + 1;
+      if (want.has(line)) ctx.set(line, { top: top(), last, prev, word, inside: mask[k] !== 0 });
+      // a line that ends with a colon here is a label, a case or default: the next statement starts after it
+      if (mask[k] === 0 && atStmt() && (goEnds(last, prev, word) || last === ":")) headAt = k + 1;
       continue;
     }
     if (mask[k] === 1) {
       // a string or rune literal ends a statement like an identifier does
       prev = last;
       last = '"';
+      word = "";
       continue;
     }
     if (mask[k] !== 0 || /\s/.test(c)) continue;
+    word = /\w/.test(c) ? (wordEnd === k - 1 ? word + c : c) : "";
+    wordEnd = k;
     if (c === "{") {
-      const head = [...text.slice(headAt, k)].map((ch, i) => (mask[headAt + i] === 0 ? ch : " ")).join("");
-      stack.push({ kind: goBraceKind(head, top()), head: headAt });
+      stack.push({ kind: goBraceKind(codeIn(headAt, k), top(), last === "}" && typeClosed), head: headAt });
       headAt = k + 1;
     } else if (c === "(" || c === "[") stack.push({ kind: c, head: headAt });
     else if (c === "}" || c === ")" || c === "]") {
@@ -113,21 +126,28 @@ function goSpots(text: string, lines: number[]): { spots: Array<{ line: number; 
       const ok = c === "}" ? open !== undefined && open.kind !== "(" && open.kind !== "[" : open?.kind === (c === ")" ? "(" : "[");
       if (!ok) return none;
       if (c === "}") headAt = open!.kind === "b" && atStmt() ? k + 1 : open!.head;
-    } else if (c === ";" && !/^\s*(?:if|for|switch|else\s+if)\b/.test(text.slice(headAt, k))) headAt = k + 1;
+      typeClosed = open!.kind === "t";
+    } else if (c === ";" && !/^\s*(?:if|for|switch|else\s+if)\b/.test(codeIn(headAt, k))) headAt = k + 1;
     prev = last;
     last = c;
   }
   if (stack.length) return none;
   const starts = [0];
   for (let k = 0; k < text.length; k++) if (text[k] === "\n") starts.push(k + 1);
+  const code = (ln: number) => codeIn(starts[ln - 1]!, (starts[ln] ?? text.length + 1) - 1).trim();
+  // the statement after a lone label: a tripwire there would take the label, and `continue <label>` would not compile
+  const labeled = (ln: number) => {
+    for (let p = ln - 1; p >= 1; p--) if (code(p)) return /^(?!default\b)[A-Za-z_]\w*\s*:$/.test(code(p));
+    return false;
+  };
   const spots: Array<{ line: number; at: number }> = [];
   for (const ln of lines) {
     const x = ctx.get(ln);
     let at = starts[ln - 1];
     if (!x || at === undefined) continue;
     while (text[at] === " " || text[at] === "\t") at++;
-    const ended = x.last === ";" || x.last === "{" || x.last === ":" || goEnds(x.last, x.prev);
-    if (!x.inside && x.top === "b" && ended && mask[at] === 0 && at < text.length && text[at] !== "\n" && !GO_NO_START.test(text.slice(at, at + 40))) spots.push({ line: ln, at });
+    const ended = x.last === ";" || x.last === "{" || x.last === ":" || goEnds(x.last, x.prev, x.word);
+    if (!x.inside && x.top === "b" && ended && mask[at] === 0 && at < text.length && text[at] !== "\n" && !GO_NO_START.test(text.slice(at, at + 40)) && !labeled(ln)) spots.push({ line: ln, at });
   }
   return { spots, refused: lines.length - spots.length };
 }

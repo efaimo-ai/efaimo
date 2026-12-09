@@ -445,7 +445,7 @@ const GO_PLATFORMS = ["darwin/amd64", "darwin/arm64", "linux/386", "linux/amd64"
  * A file no platform builds with those tags (`//go:build integration`) is not one of them: the check leaves that one out
  * everywhere.
  */
-export function goUnbuilt(cwd: string, root: string, args: string[], files: string[], env: NodeJS.ProcessEnv): { here: string | null; files: string[] } {
+export function goUnbuilt(cwd: string, root: string, args: string[], files: string[], env: NodeJS.ProcessEnv): { here: string | null; files: string[]; nowhere: string[] } {
   const posix = (p: string) => p.split(path.sep).join("/");
   const pkgs = [...new Set(files.map((f) => posix(path.relative(cwd, path.join(root, path.posix.dirname(f))))))].map((d) => (d ? `./${d}` : "."));
   // which of the files the platform's build leaves out, among those whose folder go listed
@@ -464,7 +464,7 @@ export function goUnbuilt(cwd: string, root: string, args: string[], files: stri
     return { at, left: (f: string) => (listed.has(path.posix.dirname(f).replace(/^\.$/, "")) ? out.has(f) : null) };
   };
   const here = list({});
-  if (!here.at) return { here: null, files: [] };
+  if (!here.at) return { here: null, files: [], nowhere: [] };
   const off = files.filter((f) => here.left(f) === true);
   // asked until each file is built somewhere: go turns cgo off for another platform, and a runner may build with it on or off
   let rest = off;
@@ -475,7 +475,8 @@ export function goUnbuilt(cwd: string, root: string, args: string[], files: stri
       rest = rest.filter((f) => o.left(f) !== false);
     }
   }
-  return { here: here.at, files: off.filter((f) => !rest.includes(f)) };
+  // nowhere: left out here and by every first-class port (`//go:build ignore`, `_plan9.go`)
+  return { here: here.at, files: off.filter((f) => !rest.includes(f)), nowhere: rest };
 }
 
 /** The tests a Go test file declares: top-level ones (tests, examples, fuzz targets), and methods named like tests, which a suite runs as subtests of a top-level test. */

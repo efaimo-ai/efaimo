@@ -15,6 +15,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { runGreen, type GreenReport } from "../src/green/green.js";
 import { githubAnnotations, predicate } from "../src/green/emit.js";
+import { exitCode } from "../src/green/verdict.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const VITEST = fs.realpathSync(path.join(here, "..", "node_modules", "vitest"));
@@ -307,7 +308,7 @@ describe("green zoo: vitest", () => {
     const z = zoo({ "package.json": PKG("vitest run"), "src/fmt.ts": "export const fmt = (n: number) => String(n);\n", "src/fmt.test.ts": `import { test, expect } from "vitest";\nimport { fmt } from "./fmt";\ntest("fmt", () => expect(fmt(1)).toBe("1"));\n` });
     z.commit({ "src/label.ts": UNREACHED });
     const r = await judge(z.dir);
-    expect([r.verdict.status, r.verdict.code, r.verdict.rule], r.verdict.reason).toEqual(["hollow", "H3", "h3-unreached@1"]);
+    expect([r.verdict.status, r.verdict.code, r.verdict.rule], r.verdict.reason).toEqual(["hollow", "H3", "h3-unreached@2"]);
     expect(r.reach).toMatchObject({ tripped: ["src/label.ts:1", "src/label.ts:2", "src/label.ts:3", "src/label.ts:4"], marked: [], refused: 0, pass: true, control: true, confirmed: true });
     expect(r.verdict.reason).toBe("no test was seen running the changed lines src/label.ts:1-4: none of the 4 tripwires green put on them went off in a full run of npm test, and npm test still passed with each of those lines throwing");
     // line 1 holds no operator, so it takes a tripwire and no mutant
@@ -637,7 +638,7 @@ describe.skipIf(process.env.EFAIMO_GREEN_STRYKER !== "1")("green zoo: StrykerJS 
     // a new module no test imports: StrykerJS sees no coverage at all and calls its mutants survived; the tripwires decide
     z.commit({ "src/label.ts": UNREACHED });
     const h3 = await judge(z.dir, { budgetMs: 600_000 });
-    expect([h3.verdict.status, h3.verdict.code, h3.verdict.rule], h3.verdict.reason).toEqual(["hollow", "H3", "h3-unreached@1"]);
+    expect([h3.verdict.status, h3.verdict.code, h3.verdict.rule], h3.verdict.reason).toEqual(["hollow", "H3", "h3-unreached@2"]);
     expect(h3.mutate?.engine).toEqual({ name: "StrykerJS", version: "10.1.1", inferred: false });
     expect(new Set(h3.mutate?.ran.map((m) => m.reported))).toEqual(new Set(["survived"]));
     expect(h3.reach).toMatchObject({ tripped: ["src/label.ts:1", "src/label.ts:2", "src/label.ts:3", "src/label.ts:4"], marked: [], pass: true });
@@ -801,9 +802,21 @@ describe.skipIf(!hasGo)("green zoo: go test", () => {
     const z = zoo(calc, { vitest: false });
     z.commit({ "calc/label.go": 'package calc\n\n// Label names a count.\nfunc Label(n int) string {\n\tif n == 0 {\n\t\treturn "zero"\n\t}\n\tif n > 9 {\n\t\treturn "many"\n\t}\n\treturn "some"\n}\n' });
     const r = await judge(z.dir);
-    expect([r.verdict.status, r.verdict.code, r.verdict.rule], r.verdict.reason).toEqual(["hollow", "H3", "h3-unreached@1"]);
+    expect([r.verdict.status, r.verdict.code, r.verdict.rule], r.verdict.reason).toEqual(["hollow", "H3", "h3-unreached@2"]);
     expect(r.reach).toMatchObject({ tripped: [5, 6, 8, 9, 11].map((n) => `calc/label.go:${n}`), marked: [], pass: true, control: true, confirmed: true });
     expect(r.verdict.reason).toBe("no test was seen running the changed lines calc/label.go:5-6,8-9,11: none of the 5 tripwires green put on them went off in a full run of go test ./..., and go test ./... still passed with each of those lines throwing");
+  });
+
+  it("a Go file no first-class port builds (a go:build ignore generator, a _plan9.go file) takes no tripwire, so it is not H3", TG, async () => {
+    const z = zoo(calc, { vitest: false });
+    z.commit({
+      "calc/gen.go": '//go:build ignore\n\npackage main\n\nimport "fmt"\n\nfunc main() {\n\tn := 2\n\tif n > 1 {\n\t\tn = 1\n\t}\n\tfmt.Println(n)\n}\n',
+      "calc/label_plan9.go": 'package calc\n\nfunc Label(n int) string {\n\tif n == 0 {\n\t\treturn "zero"\n\t}\n\treturn "some"\n}\n',
+    });
+    const r = await judge(z.dir);
+    expect([r.verdict.status, r.verdict.code, exitCode(r.verdict)], r.verdict.reason).toEqual(["unproven", "G2", 0]);
+    expect(r.reach).toBeNull();
+    expect(r.gaps).toContain("2 changed Go files are built for none of Go's first-class ports (calc/gen.go, calc/label_plan9.go), so no tripwire went on them");
   });
 
   it("a test that runs another package with go run sees that package's mutants and tripwires: go test reruns it, never replays its cached pass", TG, async () => {
