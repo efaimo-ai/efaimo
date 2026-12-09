@@ -281,7 +281,7 @@ describe("green check resolution", () => {
   it("says when go list gave no answer about which Go files this machine builds", () => {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), "green-golist-"));
     // a flag go does not know: go list stops before it lists anything, and where go is missing the spawn fails
-    expect(goUnbuilt(d, d, [], ["calc/x_linux.go"], { ...process.env, GOFLAGS: "-efaimo-no-such-flag" })).toEqual({ here: null, files: [], nowhere: [] });
+    expect(goUnbuilt(d, d, [], ["calc/x_linux.go"], { ...process.env, GOFLAGS: "-efaimo-no-such-flag" })).toEqual({ here: null, files: [], nowhere: [], tags: [] });
     fs.rmSync(d, { recursive: true, force: true });
   });
 });

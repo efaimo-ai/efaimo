@@ -442,15 +442,18 @@ const GO_PLATFORMS = ["darwin/amd64", "darwin/arm64", "linux/386", "linux/amd64"
  * The Go files among `files` (posix, from `root`) that this machine's build leaves out with the check's tags and a CI
  * platform's build takes in (`_linux.go`, `//go:build darwin`, a cgo file where a runner has a C compiler), and the
  * platform this machine builds for, null when go list gave no answer here. go list says which files a build leaves out.
- * A file no platform builds with those tags (`//go:build integration`) is not one of them: the check leaves that one out
- * everywhere.
+ * A file no platform builds with those tags is not one of them. Of those, `tags` are the ones a platform builds once
+ * the tags their own constraint names are on (`//go:build integration`): the check leaves them out everywhere, and
+ * `nowhere` are the rest, which no tag brings in (`//go:build ignore`, `_plan9.go`).
  */
-export function goUnbuilt(cwd: string, root: string, args: string[], files: string[], env: NodeJS.ProcessEnv): { here: string | null; files: string[]; nowhere: string[] } {
+export function goUnbuilt(cwd: string, root: string, args: string[], files: string[], env: NodeJS.ProcessEnv): { here: string | null; files: string[]; nowhere: string[]; tags: Array<{ file: string; tags: string[] }> } {
   const posix = (p: string) => p.split(path.sep).join("/");
   const pkgs = [...new Set(files.map((f) => posix(path.relative(cwd, path.join(root, path.posix.dirname(f))))))].map((d) => (d ? `./${d}` : "."));
   // which of the files the platform's build leaves out, among those whose folder go listed
-  const list = (platform: Record<string, string>) => {
-    const r = spawnSync("go", ["list", "-e", ...goTags(args), "-f", "{{context.GOOS}}/{{context.GOARCH}}\t{{.Dir}}{{range .IgnoredGoFiles}}\t{{.}}{{end}}", ...pkgs], { cwd, env: { ...env, ...platform }, encoding: "utf8", windowsHide: true, timeout: 60_000 });
+  const checkTags = goTags(args);
+  const set = (checkTags.at(-1) ?? "").replace(/^--?tags=/, "").split(/[,\s]+/).filter(Boolean);
+  const list = (platform: Record<string, string>, extra: string[] = []) => {
+    const r = spawnSync("go", ["list", "-e", ...(extra.length ? [`-tags=${[...set, ...extra].join(",")}`] : checkTags), "-f", "{{context.GOOS}}/{{context.GOARCH}}\t{{.Dir}}{{range .IgnoredGoFiles}}\t{{.}}{{end}}", ...pkgs], { cwd, env: { ...env, ...platform }, encoding: "utf8", windowsHide: true, timeout: 60_000 });
     let at = "";
     const listed = new Set<string>();
     const out = new Set<string>();
@@ -464,7 +467,7 @@ export function goUnbuilt(cwd: string, root: string, args: string[], files: stri
     return { at, left: (f: string) => (listed.has(path.posix.dirname(f).replace(/^\.$/, "")) ? out.has(f) : null) };
   };
   const here = list({});
-  if (!here.at) return { here: null, files: [], nowhere: [] };
+  if (!here.at) return { here: null, files: [], nowhere: [], tags: [] };
   const off = files.filter((f) => here.left(f) === true);
   // asked until each file is built somewhere: go turns cgo off for another platform, and a runner may build with it on or off
   let rest = off;
@@ -475,8 +478,35 @@ export function goUnbuilt(cwd: string, root: string, args: string[], files: stri
       rest = rest.filter((f) => o.left(f) !== false);
     }
   }
-  // nowhere: left out here and by every first-class port (`//go:build ignore`, `_plan9.go`)
-  return { here: here.at, files: off.filter((f) => !rest.includes(f)), nowhere: rest };
+  // of those, the ones a port builds once their own tags are on, asked with every such tag at once
+  const own = new Map(rest.map((f) => [f, goBuildTags(readOr(path.join(root, f)))] as const));
+  const extra = [...new Set([...own.values()].flat())];
+  const tagged = new Set<string>();
+  let ask = rest.filter((f) => own.get(f)!.length);
+  for (const p of GO_PLATFORMS) {
+    for (const cgo of ["1", "0"]) {
+      if (!ask.length) break;
+      const o = list({ GOOS: p.split("/")[0]!, GOARCH: p.split("/")[1]!, CGO_ENABLED: cgo }, extra);
+      for (const f of ask) if (o.left(f) === false) tagged.add(f);
+      ask = ask.filter((f) => !tagged.has(f));
+    }
+  }
+  return { here: here.at, files: off.filter((f) => !rest.includes(f)), nowhere: rest.filter((f) => !tagged.has(f)), tags: [...tagged].map((f) => ({ file: f, tags: own.get(f)! })) };
+}
+
+// the build tags a platform, cgo, the compiler or the Go release sets, which -tags does not turn on in a way that counts
+const GO_FIXED_TAG = /^(?:aix|android|darwin|dragonfly|freebsd|hurd|illumos|ios|js|linux|nacl|netbsd|openbsd|plan9|solaris|wasip1|windows|zos|386|amd64|amd64p32|arm|armbe|arm64|arm64be|loong64|mips|mipsle|mips64|mips64le|mips64p32|mips64p32le|ppc|ppc64|ppc64le|riscv|riscv64|s390|s390x|sparc|sparc64|wasm|unix|cgo|gc|gccgo|go1\.\d+)$/;
+
+/**
+ * The tags a Go file's build constraint asks for that -tags can turn on, none when the constraint names ignore: by
+ * convention nothing builds that file.
+ */
+function goBuildTags(src: string): string[] {
+  const p = src.search(/^package\b/m);
+  const lines = [...(p < 0 ? src : src.slice(0, p)).matchAll(/^\/\/(?:go:build|\s*\+build)\s+(.*)$/gm)].map((m) => m[1]!);
+  if (lines.some((l) => /\bignore\b/.test(l))) return [];
+  // shortcut: a tag inside a negated group (`!(a || b)`) counts as asked for; parse the expression if a repository needs it
+  return [...new Set(lines.flatMap((l) => [...l.matchAll(/(!?)([\w.]+)/g)]).filter((m) => !m[1] && !GO_FIXED_TAG.test(m[2]!)).map((m) => m[2]!))];
 }
 
 /** The tests a Go test file declares: top-level ones (tests, examples, fuzz targets), and methods named like tests, which a suite runs as subtests of a top-level test. */

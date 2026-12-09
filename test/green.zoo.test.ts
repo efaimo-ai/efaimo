@@ -821,6 +821,18 @@ describe.skipIf(!hasGo)("green zoo: go test", () => {
     expect(r.gaps).toContain("2 changed Go files are built for none of Go's first-class ports (calc/gen.go, calc/label_plan9.go), so green left them out of the verdict");
   });
 
+  it("a Go file a port builds only with tags the check does not set stays in the verdict, and a gap names the tags", TG, async () => {
+    const z = zoo(calc, { vitest: false });
+    z.commit({
+      "calc/store_integration.go": '//go:build integration\n\npackage calc\n\nfunc Label(n int) string {\n\tif n == 0 {\n\t\treturn "zero"\n\t}\n\treturn "some"\n}\n',
+      "calc/calc_test.go": calc["calc/calc_test.go"] + '\nfunc TestDoubleZero(t *testing.T) {\n\tif Double(0) != 0 {\n\t\tt.Fatal("Double(0) != 0")\n\t}\n}\n',
+    });
+    const r = await judge(z.dir);
+    expect([r.verdict.status, r.verdict.code, r.verdict.rule, exitCode(r.verdict)], r.verdict.reason).toEqual(["hollow", "H3", "h3-unreached@2", 1]);
+    expect(r.verdict.reason).toBe("no test was seen running the changed lines calc/store_integration.go:6-7,9: none of the 3 tripwires green put on them went off in a full run of go test ./..., and go test ./... still passed with each of those lines throwing");
+    expect(r.gaps).toContain("1 changed Go file needs build tags the check does not set (calc/store_integration.go: integration), so the check never builds it");
+  });
+
   it("a test that runs another package with go run sees that package's mutants and tripwires: go test reruns it, never replays its cached pass", TG, async () => {
     const e2e = (extra = "") => `package e2e\n\nimport (\n\t"os/exec"\n\t"strings"\n\t"testing"\n)\n\nfunc TestLabel(t *testing.T) {\n\tout, err := exec.Command("go", "run", "../cmd/label").Output()\n\tif err != nil || !strings.Contains(string(out), "zero many some") {\n\t\tt.Fatalf("got %q %v", out, err)\n\t}\n}\n${extra}`;
     const z = zoo({ ...calc, "cmd/label/main.go": 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("zero many some")\n}\n', "e2e/e2e_test.go": e2e() }, { vitest: false });

@@ -582,14 +582,21 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     // Go files this machine's build leaves out and a CI platform's takes in: a test there cannot run here and a mutant there
     // does not compile, so they count toward no verdict, and a gap says where to judge them
     const goFiles = adapter.id === "go" ? [...tests, ...sources].filter((f) => f.endsWith(".go")) : [];
-    const unbuilt = goFiles.length ? goUnbuilt(j.cwd, sb.root, step.args, goFiles, sb.envAt(check.runnerDir)) : { here: "", files: [], nowhere: [] };
+    const unbuilt = goFiles.length ? goUnbuilt(j.cwd, sb.root, step.args, goFiles, sb.envAt(check.runnerDir)) : { here: "", files: [], nowhere: [], tags: [] };
     const off = new Set(unbuilt.files);
-    // a source file no first-class port builds (a `//go:build ignore` generator, `_plan9.go`) takes no tripwire and no
-    // mutant: no test on those ports can reach it, so it can make the change neither H3 nor H4
+    // a source file no first-class port builds with any tags (a `//go:build ignore` generator, `_plan9.go`) takes no
+    // tripwire and no mutant, so it can make the change neither H3 nor H4. A test that runs it (`go run gen.go`) could
+    // catch its mutants, and that proof is lost: such a change stays G2
     const nowhere = new Set(unbuilt.nowhere.filter((f) => !f.endsWith("_test.go")));
     if (nowhere.size) {
       const it = nowhere.size === 1 ? "it" : "them";
       j.gaps.push(`${plural(nowhere.size, "changed Go file")} ${nowhere.size === 1 ? "is" : "are"} built for none of Go's first-class ports (${[...nowhere].slice(0, 3).join(", ")}), so green left ${it} out of the verdict`);
+    }
+    // one a port builds only with tags the check does not set stays in the verdict, since the check never runs its lines
+    const tagged = unbuilt.tags.filter((t) => !t.file.endsWith("_test.go"));
+    if (tagged.length) {
+      const it = tagged.length === 1 ? "it" : "them";
+      j.gaps.push(`${plural(tagged.length, "changed Go file")} ${tagged.length === 1 ? "needs" : "need"} build tags the check does not set (${tagged.slice(0, 3).map((t) => `${t.file}: ${t.tags.join(", ")}`).join("; ")}), so the check never builds ${it}`);
     }
     if (unbuilt.here === null) j.gaps.push("go list gave no answer for the changed Go files' packages, so green could not tell whether this machine's build leaves one out");
     if (off.size) {

@@ -44,12 +44,17 @@ All notable changes to efaimo are documented here. Format follows
   as built nowhere, as does a `//go:build ignore` generator. A changed test
   file there counts as never run (H1); a changed source file there takes no
   mutant and no tripwire and counts toward no verdict, and a gap line names
-  it. This machine's own port is not asked with cgo flipped, so a changed
-  `//go:build windows && !cgo` file on Windows with cgo on still takes
-  mutants. Of a Makefile's `test` target green reads
-  the recipe and the Makefile's simple variables, not its prerequisites
-  (`test: build`); a recipe that needs a make function such as `$(shell ...)`
-  is left for the CI step, then `go test ./...`.
+  it, so a generator that a test runs with `go run gen.go` stays unproven
+  even when a test would catch its mutants. A file a port builds once the
+  tags its constraint names are on (`//go:build integration`) is not built
+  nowhere: the check never runs it, so a changed source file there takes
+  mutants and tripwires and can make the change H3 or H4, and a gap line
+  names the tags the check does not set. This machine's own port is not
+  asked with cgo flipped, so a changed `//go:build windows && !cgo` file on
+  Windows with cgo on still takes mutants. Of a Makefile's `test` target
+  green reads the recipe and the Makefile's simple variables, not its
+  prerequisites (`test: build`); a recipe that needs a make function such as
+  `$(shell ...)` is left for the CI step, then `go test ./...`.
 - The sandbox points `GOPATH`, `GOMODCACHE` and `GOCACHE` at their real
   folders, so a Go check finds the modules it downloaded with the network
   off. Values saved with `go env -w` are not read, because the folder that
@@ -99,10 +104,10 @@ All notable changes to efaimo are documented here. Format follows
 ### Changed
 
 - Green Levels rule 7 (H3) takes Go source files that some first-class Go
-  port builds beside JavaScript and TypeScript modules, so the same Go
-  change can get another verdict than under 0.7.1, and the rule's id is now
-  `h3-unreached@2`. `h3-unreached@1` was the same rule over JavaScript and
-  TypeScript modules only.
+  port builds, with whatever build tags, beside JavaScript and TypeScript
+  modules, so the same Go change can get another verdict than under 0.7.1,
+  and the rule's id is now `h3-unreached@2`. `h3-unreached@1` was the same
+  rule over JavaScript and TypeScript modules only.
 - The MCP Registry listing has a title, `efaimo`, and its description says
   what `efaimo mcp --green` adds. The npm package's homepage is
   https://efaimo.com.
