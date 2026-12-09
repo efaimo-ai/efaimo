@@ -742,7 +742,8 @@ describe.skipIf(!hasGo)("green zoo: go test", () => {
   const away = process.platform === "linux" ? "darwin" : "linux";
   const unbuiltGap = (files: string) => {
     const at = spawnSync("go", ["env", "GOOS", "GOARCH"], { encoding: "utf8", windowsHide: true }).stdout.trim().split(/\s+/).join("/");
-    return `1 changed Go file is not built for ${at} with the check's build tags (${files}), so green left it out of the verdict: judge it again on a platform CI builds it for`;
+    const held = files.endsWith("_test.go") ? " and calls nothing hollow that a run of that test could change" : "";
+    return `1 changed Go file is not built for ${at} with the check's build tags (${files}), so green left it out of the verdict${held}: judge it again on a platform CI builds it for`;
   };
 
   it("H1: a new package outside the packages make test names", TG, async () => {
@@ -916,6 +917,31 @@ describe.skipIf(!hasGo)("green zoo: go test", () => {
     const port = await judge(z.dir, { base: "HEAD^" });
     expect([port.inventory?.missing, port.verdict.status, port.verdict.code]).toEqual([[], "unproven", "G2"]);
     expect(port.gaps).toContain(unbuiltGap(`calc/calc_${arch}_test.go`));
+  });
+
+  it("a changed test this machine does not build and CI does holds back H3: the source it calls is G2 here, not hollow", TG, async () => {
+    const label = 'package calc\n\nfunc Label(n int) string {\n\tif n == 0 {\n\t\treturn "zero"\n\t}\n\tif n > 9 {\n\t\treturn "many"\n\t}\n\treturn "some"\n}\n';
+    const test = goTest("calc", "TestLabel", '\tif Label(0) != "zero" || Label(10) != "many" {\n\t\tt.Fatal(Label(0))\n\t}\n');
+    // LT: a test only another OS builds, beside the new source it is the only caller of
+    const lt = zoo(calc, { vitest: false });
+    lt.commit({ "calc/label.go": label, [`calc/label_${away}_test.go`]: test });
+    // CGT: a test only this port builds, with cgo on, judged here with cgo off
+    const [goos, goarch] = spawnSync("go", ["env", "GOOS", "GOARCH"], { encoding: "utf8", windowsHide: true }).stdout.trim().split(/\s+/);
+    const cgt = zoo(calc, { vitest: false });
+    cgt.commit({ "calc/label.go": label, "calc/cg_test.go": `//go:build ${goos} && ${goarch} && cgo\n\n` + test });
+    for (const [dir, file] of [[lt.dir, `calc/label_${away}_test.go`], [cgt.dir, "calc/cg_test.go"]] as const) {
+      const was = process.env.CGO_ENABLED;
+      process.env.CGO_ENABLED = "0";
+      let r: GreenReport;
+      try {
+        r = await judge(dir);
+      } finally {
+        if (was === undefined) delete process.env.CGO_ENABLED;
+        else process.env.CGO_ENABLED = was;
+      }
+      expect([file, r.inventory?.missing, r.verdict.status, r.verdict.code, exitCode(r.verdict)], r.verdict.reason).toEqual([file, [], "unproven", "G2", 0]);
+      expect(r.gaps).toContain(unbuiltGap(file));
+    }
   });
 
   it("go list asks with the check's build tags: a tagged test this machine leaves out by its OS and CI builds is not missing", TG, async () => {

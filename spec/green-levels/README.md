@@ -45,7 +45,7 @@ A judge decides in this order and stops at the first verdict that applies.
 | 4 | hollow | H1 | The check passed, but it ran no tests at all, or at least one changed test file was never collected. |
 | 5 | hollow | H2 | A canary that failed did not turn the check's exit code red, as run or as the repository writes the check, or a canary was reported as passing. |
 | 6 | solid | G3 | A canary showed the check can go red, and then either the change's tests failed on the base source on an assertion, the same way twice, or a mutant of a changed line made the check fail and the clean tree passed again. |
-| 7 | hollow | H3 | A tripwire, a statement put at the start of a changed line that records that it ran, went on at least 3 changed lines of plain JavaScript or TypeScript modules (never JSX, TSX or other markup files) or of Go source files that some first-class Go port builds, with cgo on or off, under some set of build tags without `ignore` (never `_test.go` files), and a full run of the check with them in place passed with none of them going off, while a control tripwire in a passing test of green's own, in a folder the run reaches, went off in that same run. Then a throw went on each of those silent lines, all at once, and one more full run of the check still passed. No engine's coverage decides this, and an engine that says a test reaches a changed line holds it back. The reverse-apply did not fail on an assertion, and where mutants ran, the clean tree passed again. |
+| 7 | hollow | H3 | A tripwire, a statement put at the start of a changed line that records that it ran, went on at least 3 changed lines of plain JavaScript or TypeScript modules (never JSX, TSX or other markup files) or of Go source files that some first-class Go port builds, with cgo on or off, under some set of build tags without `ignore` (never `_test.go` files; and no changed test file is one the judge's platform does not build and a first-class port does, since a run of it there could reach those lines), and a full run of the check with them in place passed with none of them going off, while a control tripwire in a passing test of green's own, in a folder the run reaches, went off in that same run. Then a throw went on each of those silent lines, all at once, and one more full run of the check still passed. No engine's coverage decides this, and an engine that says a test reaches a changed line holds it back. The reverse-apply did not fail on an assertion, and where mutants ran, the clean tree passed again. |
 | 8 | hollow | H4 | The change's tests also pass on the base source, the same way twice. At least 3 mutants of changed lines ran and survived (the check passed with each), none made the check fail, and the clean tree passed. |
 | 9 | unproven | G2 | Anything else. The check can fail, and nothing has yet shown that it guards this change. |
 
@@ -62,7 +62,9 @@ verdict, and 2 for red or unjudged.
    were never collected (H1), the canary and the exit codes (H2), the changed lines whose tripwires stayed
    silent through a full run of the check in which green's control tripwire went off, and the run that still
    passed with each of those lines throwing (H3), the mutants that survived and the reverse-apply result (H4).
-   A judge that cannot show the proof says unproven.
+   A judge that cannot show the proof says unproven. A changed test file that the judge's platform does not
+   build and another platform the check runs on does is proof the judge lacks: while one is in the change, the
+   judge gives no H1 for a run of no tests, no H3 and no H4.
 2. **Only what the judge ran decides.** Results the judge did not produce itself, such as another tool's
    mutation report or a CI log, are inferred. A judge shows them and may use them to choose what to run, and
    a verdict rests only on what it ran itself.
@@ -144,7 +146,8 @@ for that runner. Calling a solid case hollow is the worst miss.
   and H4 (they were D1, D2 and D4 in the first internal draft). H3 is new. The zoo is published with the
   rules.
 - 2026-12-09: four Go cases join the zoo (`h1-nested-module-go`, `h3-unreached-go`, `h4-indifferent-go`,
-  `solid-mutant-go`). Rule 7 takes Go source files that some first-class Go port builds, with cgo on or off, under some
-  set of build tags without `ignore`, beside JavaScript and TypeScript modules, so a Go change can be H3, and the same Go input can get another
-  verdict than before: its id is now `h3-unreached@2`. `h3-unreached@1` was the same rule over plain JavaScript and
-  TypeScript modules only.
+  `solid-mutant-go`). Rule 7 takes Go source files that some first-class Go port builds, with cgo on or off, under
+  some set of build tags without `ignore`, beside JavaScript and TypeScript modules, so a Go change can be H3, and
+  the same Go input can get another verdict than before: its id is now `h3-unreached@2`. `h3-unreached@1` was the
+  same rule over plain JavaScript and TypeScript modules only. A changed test file the judge's platform does not
+  build and another platform does holds back H1 for a run of no tests, H3 and H4 (what every judge owes, 1).

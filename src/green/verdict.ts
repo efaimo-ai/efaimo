@@ -54,6 +54,12 @@ export interface Evidence {
   mutants: { killed: number; survived: number; other: number; sane: boolean; reached?: number } | null;
   /** green's tripwires on changed lines and one full run of the check with them in place: how many went off, whether the run passed, whether the control went off, and whether the check still passed with every silent line throwing */
   reach?: { tripped: number; marked: number; pass: boolean; control?: boolean; confirmed?: boolean } | null;
+  /**
+   * Changed test files this machine's build leaves out and a CI port's build takes in. A run of them there could turn
+   * an empty run, H3 or H4 around, so none of those is given while one is in the change. A deaf check (H2) and a
+   * changed test that was never collected here (H1) are not theirs to change.
+   */
+  elsewhere?: number;
 }
 
 /**
@@ -86,7 +92,8 @@ export function decide(e: Evidence): Verdict {
   if (!e.bearable) return { status: "nothing to check", code: null, rule: "nothing-to-check@1", level: 0 };
   if (!e.run || e.run.timedOut || e.run.exit === null) return { status: "unjudged", code: null, rule: null, level: 0 };
   if (e.run.failedStep !== null || e.run.exit !== 0 || e.run.failed > 0) return { status: "red", code: null, rule: null, level: 0 };
-  if (e.run.passed === 0 || e.missing.length > 0) return { status: "hollow", code: "H1", rule: "h1-empty@1", level: 2 };
+  const away = (e.elsewhere ?? 0) > 0;
+  if ((e.run.passed === 0 && !away) || e.missing.length > 0) return { status: "hollow", code: "H1", rule: "h1-empty@1", level: 2 };
   const c = e.canary;
   if (c) {
     const deafExit = c.failed > 0 && (c.exit === 0 || c.asWrittenExit === 0);
@@ -101,10 +108,10 @@ export function decide(e: Evidence): Verdict {
   // reaches one, and the mutants that ran (if any) left the clean tree passing
   const w = e.reach;
   const m = e.mutants;
-  if (w?.pass && w.control && w.confirmed && w.tripped >= 3 && w.marked === 0 && !m?.killed && !m?.reached && m?.sane !== false && e.reverse?.cls !== "assert") {
+  if (!away && w?.pass && w.control && w.confirmed && w.tripped >= 3 && w.marked === 0 && !m?.killed && !m?.reached && m?.sane !== false && e.reverse?.cls !== "assert") {
     return { status: "hollow", code: "H3", rule: "h3-unreached@2", level: 2 };
   }
-  if (e.reverse?.cls === "pass" && e.reverse.stable && e.mutants?.sane && e.mutants.killed === 0 && e.mutants.survived >= 3) {
+  if (!away && e.reverse?.cls === "pass" && e.reverse.stable && e.mutants?.sane && e.mutants.killed === 0 && e.mutants.survived >= 3) {
     return { status: "hollow", code: "H4", rule: "h4-indifferent@1", level: 2 };
   }
   return { status: "unproven", code: "G2", rule: null, level: 2 };

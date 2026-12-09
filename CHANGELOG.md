@@ -38,7 +38,11 @@ All notable changes to efaimo are documented here. Format follows
   `//go:build darwin`, a file that imports `"C"` where cgo is off here), as
   `go list` says with the check's tags and with cgo on and off, counts
   toward no verdict: its tests are not missing, it takes no mutant, and a
-  gap line says to judge it again where CI builds it. When `go list` gives
+  gap line says to judge it again where CI builds it. While a changed test
+  file is one of them, green calls nothing hollow that a run of it there
+  could change (a run of no tests, H3, H4) and says unproven instead; a deaf
+  check (H2) and a changed test never collected here (H1) still count, and
+  solid stays solid. When `go list` gives
   no answer here, a gap line says green could not tell. Only those eight
   ports are asked. A file none of them builds with the check's tags is read
   on each port with cgo on or off, `ignore` off and every other tag free:
@@ -56,8 +60,9 @@ All notable changes to efaimo are documented here. Format follows
   there takes mutants and tripwires and can make the change H3 or H4, and a
   gap line names the tags to turn on that the check does not set and the
   ones to turn off that it sets. A file that only this machine's port
-  builds, with cgo the other way, counts toward no verdict like the files
-  above. Of a Makefile's `test` target green reads the recipe and the
+  builds, with cgo the other way, counts as a file CI builds, as above. A
+  file that imports `"C"` is read with cgo on only. Of a Makefile's `test`
+  target green reads the recipe and the
   Makefile's simple variables, not its prerequisites (`test: build`); a
   recipe that needs a make function such as
   `$(shell ...)` is left for the CI step, then `go test ./...`.

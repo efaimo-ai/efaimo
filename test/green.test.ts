@@ -98,6 +98,19 @@ describe("green verdict rules", () => {
     expect(decide(ev({ reverse: { cls: "load", stable: true }, mutants: mutantEvidence(said, true) })).code).toBe("G2");
   });
 
+  it("a changed test this machine does not build and CI does holds back what a run of it could change: an empty run, H3, H4", () => {
+    const silent = { tripped: 3, marked: 0, pass: true, control: true, confirmed: true };
+    const h4 = { reverse: { cls: "pass" as const, stable: true }, mutants: { killed: 0, survived: 3, other: 0, sane: true } };
+    const away = { elsewhere: 1 };
+    expect([decide(ev({ ...away, run: { ...ok, passed: 0 } })).code, decide(ev({ ...away, reach: silent })).code, decide(ev({ ...away, ...h4 })).code]).toEqual(["G2", "G2", "G2"]);
+    // a changed test never collected here, or a deaf check, is not that test's to change
+    expect(decide(ev({ ...away, missing: ["a_test.go"] })).code).toBe("H1");
+    expect(decide(ev({ ...away, canary: { ...canary, exit: 0 } })).code).toBe("H2");
+    // and solid stays solid
+    expect(decide(ev({ ...away, reverse: { cls: "assert", stable: true } })).code).toBe("G3");
+    expect(decide(ev({ ...away, mutants: { killed: 1, survived: 2, other: 0, sane: true } })).code).toBe("G3");
+  });
+
   it("an engine's word, or a report made elsewhere, never decides until green runs the mutant alone", () => {
     const rep = loadReport(FIXTURE).report;
     const text = rep.files.get("src/label.ts")!.source!;
@@ -315,8 +328,16 @@ describe("green check resolution", () => {
     expect(can("x_arm_test.go", "//go:build darwin")).toBeNull();
     expect(can("x_darwin_386.go", "")).toBeNull();
     expect(can("linux_test.go", "//go:build windows")).toEqual(on());
-    // cgo on or off, as a runner may have it
+    // cgo on or off, as a runner may have it, and only on for a file that imports "C"
     expect(can("x.go", "//go:build windows && amd64 && !cgo")).toEqual(on());
+    expect(goBuildable("ic.go", '//go:build integration && !cgo\n\npackage calc\n\nimport "C"\n', [], 27)).toBeNull();
+    expect(goBuildable("ic.go", '//go:build !cgo\n\npackage calc\n\nimport (\n\t"C"\n\t"fmt"\n)\n', [], 27)).toBeNull();
+    expect(goBuildable("ic.go", '//go:build integration\n\npackage calc\n\nimport "C"\n', [], 27)).toEqual(on("integration"));
+    // && binds before ||, and of the tag sets that build a file the one fewest away from the check's
+    expect(can("x.go", "//go:build plan9 && e2e || windows")).toEqual(on());
+    expect(can("x.go", "//go:build a || b")).toEqual(on("a"));
+    expect(can("x.go", "//go:build a || b", ["b"])).toEqual(on());
+    expect(can("x.go", "//go:build (a && b) || c")).toEqual(on("c"));
     // the old form: lines AND, options OR, terms AND; a //go:build line wins over it
     expect(can("x.go", "// +build !integration\n// +build linux,386 darwin", ["integration"])).toEqual(off("integration"));
     expect(can("x.go", "// +build linux,windows")).toBeNull();

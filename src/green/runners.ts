@@ -557,11 +557,13 @@ export function goBuildable(name: string, src: string, set: string[], release: n
   const parts = name.replace(/\..*$/, "").split("_").slice(1);
   if (parts.at(-1) === "test") parts.pop();
   const [a, b] = [parts.at(-2) ?? "", parts.at(-1) ?? ""];
+  // a file that imports "C" (alone or in an import group) is built only with cgo on
+  const cgoFile = /^\s*(?:import\s+)?"C"\s*$/m.test(src.slice(Math.max(p, 0)));
   let best: { on: string[]; off: string[] } | null = null;
   for (const port of GO_PLATFORMS) {
     const [goos, goarch] = port.split("/") as [string, string];
     if (GO_OS.includes(a) && GO_ARCH.includes(b) ? a !== goos || b !== goarch : GO_OS.includes(b) ? b !== goos : GO_ARCH.includes(b) && b !== goarch) continue;
-    for (const cgo of [true, false]) {
+    for (const cgo of cgoFile ? [true] : [true, false]) {
       const fixed = (t: string) => t === goos || t === goarch || (t === "unix" && goos !== "windows") || t === "gc" || (t === "cgo" && cgo) || Number(/^go1\.(\d+)$/.exec(t)?.[1] ?? Infinity) <= release;
       for (let m = 0; m < 1 << free.length; m++) {
         if (!expr((t) => (free.includes(t) ? ((m >> free.indexOf(t)) & 1) === 1 : fixed(t)))) continue;

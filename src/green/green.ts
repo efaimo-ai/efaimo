@@ -600,9 +600,12 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
       j.gaps.push(`${plural(tagged.length, "changed Go file")} ${tagged.length === 1 ? "needs" : "need"} build tags the check sets otherwise (${tagged.slice(0, 3).map((t) => `${t.file}: ${how(t)}`).join("; ")}), so the check never builds ${it}`);
     }
     if (unbuilt.here === null) j.gaps.push("go list gave no answer for the changed Go files' packages, so green could not tell whether this machine's build leaves one out");
+    // a changed test among them could answer for the change there, so it holds back what a run of it could change (verdict.ts)
+    const elsewhere = tests.filter((t) => off.has(t));
     if (off.size) {
       const it = off.size === 1 ? "it" : "them";
-      j.gaps.push(`${plural(off.size, "changed Go file")} ${off.size === 1 ? "is" : "are"} not built for ${unbuilt.here} with the check's build tags (${unbuilt.files.slice(0, 3).join(", ")}), so green left ${it} out of the verdict: judge ${it} again on a platform CI builds ${it} for`);
+      const named = [...elsewhere, ...unbuilt.files.filter((f) => !elsewhere.includes(f))].slice(0, 3).join(", ");
+      j.gaps.push(`${plural(off.size, "changed Go file")} ${off.size === 1 ? "is" : "are"} not built for ${unbuilt.here} with the check's build tags (${named}), so green left ${it} out of the verdict${elsewhere.length ? ` and calls nothing hollow that a run of ${elsewhere.length === 1 ? "that test" : "those tests"} could change` : ""}: judge ${it} again on a platform CI builds ${it} for`);
     }
 
     // ---- inventory: every changed test file against the files the run collected
@@ -697,7 +700,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
       }
     }
 
-    const evidence: Evidence = { bearable: true, run: runEv, changedTests: tests.length, missing, canary, reverse: null, mutants: null, reach: null };
+    const evidence: Evidence = { bearable: true, run: runEv, changedTests: tests.length, missing, canary, reverse: null, mutants: null, reach: null, elsewhere: elsewhere.length };
     const pre = decide(evidence);
     if (pre.status === "hollow" || canary.failed === 0) return finish(evidence, j);
 
