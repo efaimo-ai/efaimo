@@ -35,8 +35,8 @@ export function trippable(file: string): boolean {
   return (/\.[cm]?[jt]s$/.test(file) && !/\.d\.[cm]?ts$/.test(file)) || (file.endsWith(".go") && !file.endsWith("_test.go"));
 }
 
-// a Go line that starts like this continues a statement or cannot follow one
-const GO_NO_START = /^(?:[.)\],:;}=]|(?:case|default|else)\b)/;
+// a Go line that starts like this continues a statement or cannot follow one (`else` never starts a line in Go that compiles)
+const GO_NO_START = /^(?:[.)\],:;}=]|(?:case|default)\b)/;
 
 /** Go ends a statement at a line break after these tokens: an identifier, a keyword such as return, a literal, `)`, `]`, `}`, `++` or `--`. */
 function goEnds(last: string, prev: string): boolean {
