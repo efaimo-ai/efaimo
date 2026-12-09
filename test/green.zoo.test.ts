@@ -937,6 +937,16 @@ describe.skipIf(!hasGo)("green zoo: go test", () => {
     expect(r.reverse?.first).toMatch(/^TestTable: table_test\.go:10: open table\.json: /);
   });
 
+  it("the same, when a t.Log line comes before the t.Fatal: go test writes both as file.go:N lines", TG, async () => {
+    const z = zoo(calc, { vitest: false });
+    z.commit({
+      "calc/table.json": '{"n": 2}\n',
+      "calc/table_test.go": 'package calc\n\nimport (\n\t"os"\n\t"testing"\n)\n\nfunc TestTable(t *testing.T) {\n\tt.Log("reading the table")\n\tif _, err := os.ReadFile("table.json"); err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n',
+    });
+    const r = await judge(z.dir);
+    expect([r.reverse?.cls, r.verdict.status, r.verdict.code], r.reverse?.first ?? "").toEqual(["load", "unproven", "G2"]);
+  });
+
   it("red is not judged", TG, async () => {
     const z = zoo(calc, { vitest: false });
     z.commit({ "calc/calc_test.go": goTest("calc", "TestDouble", '\tif Double(2) != 5 {\n\t\tt.Fatal("Double(2) != 5")\n\t}\n') });

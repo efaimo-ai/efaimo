@@ -119,14 +119,16 @@ const secs = (ms: number) => (ms / 1000).toFixed(1) + "s";
 
 // What an error looks like, by runner output. From the probe harness, where these classified 337 runs. Go's: a package
 // that does not compile ([build failed], which the go adapter puts first), and t.Error or t.Fatal, which go test writes
-// as `file.go:12: message`, unless the message says a file is not there: a t.Fatal(err) that is a load, as ENOENT is.
+// as `file.go:12: message`, unless any line of the test's output says a file is not there: a t.Fatal(err) that is a
+// load, as ENOENT is, and a t.Log line before it is written the same way, so the first line cannot tell.
 const LOAD_STRICT = /SyntaxError|ERR_MODULE_NOT_FOUND|Cannot find module|Cannot find package|does not provide an export named|Failed to load url|Failed to resolve import|Transform failed|ModuleNotFoundError|ImportError|\[(build|setup) failed\]/;
 // A file that is not there: on the base, the change added it (a load); in a mutant, which deletes no file, the mutated
 // code named a wrong path and a test caught it (a kill), so it is a load that is not strict.
 const GONE = /ENOENT|no such file or directory|cannot find the (file|path) specified/;
 const LOAD_SYMBOL = /is not a function|is not a constructor|ReferenceError|is not defined\b|NameError|AttributeError/;
 const MASKED = /Cannot find module|ERR_MODULE_NOT_FOUND|does not provide an export named|SyntaxError:/;
-const ASSERT = /AssertionError|ERR_ASSERTION|^E?\s*assert\b|expected .* to (be|equal|have|match|throw|contain|deeply)|Expected:|toBe|toEqual|^\s*[\w.-]+\.go:\d+: (?!.*(no such file or directory|cannot find the (file|path) specified))/i;
+const ASSERT = /AssertionError|ERR_ASSERTION|^E?\s*assert\b|expected .* to (be|equal|have|match|throw|contain|deeply)|Expected:|toBe|toEqual/i;
+const GO_LINE = /^\s*[\w.-]+\.go:\d+: /;
 
 function classify(rep: RunReport | null, p: { code: number | null; out: string; timedOut: boolean }): { cls: RevClass; first: string | null; strict: boolean } {
   if (p.timedOut) return { cls: "timeout", first: null, strict: false };
@@ -139,7 +141,7 @@ function classify(rep: RunReport | null, p: { code: number | null; out: string; 
       const head = a.msg.split("\n")[0] ?? "";
       const first = `${a.name}: ${head}`.slice(0, 200);
       if (ASSERT.test(head) && MASKED.test(a.msg)) return { cls: "load", first, strict: true };
-      if (ASSERT.test(head)) return { cls: "assert", first, strict: false };
+      if (ASSERT.test(head) || (GO_LINE.test(head) && !GONE.test(a.msg))) return { cls: "assert", first, strict: false };
       if (LOAD_STRICT.test(a.msg) || GONE.test(a.msg) || LOAD_SYMBOL.test(head)) return { cls: "load", first, strict: LOAD_STRICT.test(a.msg) };
       return { cls: "runtime", first, strict: false };
     }
