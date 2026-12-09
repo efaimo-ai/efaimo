@@ -290,8 +290,11 @@ describe("GitHub output and the predicate", () => {
       "::warning file=src/a.ts,line=12,title=green%3A mutant survived::changing this line (int) left npm test green",
     ]);
     expect(predicate(open).probes.mutants).toMatchObject({ placed: 3, ran: 2, killed: 0, survived: 1, cached: 1 });
-    expect(denominators(open)).toEqual(["denominator: green mutants generated n=3", "denominator: green mutants ran n=2", "denominator: green mutants compile error n=1", "denominator: green mutants cache hit n=1"]);
-    expect(denominators(report({}))).toEqual([]);
+    expect(denominators(open)).toEqual(["denominator: green run tests n=3", "denominator: green mutants generated n=3", "denominator: green mutants ran n=2", "denominator: green mutants compile error n=1", "denominator: green mutants cache hit n=1"]);
+    // a probe that did not run prints no line, so a zero is a probe that ran and examined nothing
+    expect(denominators(report({}))).toEqual(["denominator: green run tests n=3"]);
+    expect(denominators(report({ run: null }))).toEqual([]);
+    expect(denominators(report({ inventory: { changed: [], missing: [], skippedOnly: [] }, reverse: { files: 2, cls: "assert", stable: true, first: null, ms: 1 } }))).toEqual(["denominator: green run tests n=3", "denominator: green inventory changed test files n=0", "denominator: green reverse test files n=2"]);
     expect(githubAnnotations(report({}))).toEqual(["::notice title=green%3A solid::the change's tests fail on the base"]);
     expect(githubSummary(report({}))).toMatch(/^### efaimo green: solid\n/);
   });
@@ -315,7 +318,7 @@ describe("GitHub output and the predicate", () => {
     const warn = (line: number) => `::warning file=src/label.ts,line=${line},title=green%3A no test was seen running this line::green's tripwire on this changed line did not go off in a full run of npm test`;
     expect(githubAnnotations(r)).toEqual(["::error title=green%3A hollow::no test was seen running the changed lines src/label.ts:2-4", warn(2), warn(3), warn(4)]);
     expect(predicate(r).probes.mutants).toEqual({ engine: { name: "StrykerJS", version: "10.1.1", inferred: false }, eligible: 3, placed: 5, ran: 3, killed: 0, survived: 3, sane: true });
-    expect(denominators(r)).toEqual(["denominator: green mutants generated n=5", "denominator: green mutants ran n=3", "denominator: green mutants uncovered n=4"]);
+    expect(denominators(r)).toEqual(["denominator: green run tests n=3", "denominator: green reach tripwires n=3", "denominator: green mutants generated n=5", "denominator: green mutants ran n=3", "denominator: green mutants uncovered n=4"]);
     expect(predicate(r).probes.reach).toEqual({ tripped: 3, marked: 0, refused: 1, pass: true, control: true, confirmed: true });
   });
 

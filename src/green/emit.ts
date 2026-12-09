@@ -56,13 +56,23 @@ export function predicate(r: GreenReport) {
 }
 
 /**
- * `denominator: <label> n=<int>` lines for the mutation probe (V3 3-2), none when it placed no mutant. Generated and
- * ran are always there, so zero reads as nothing examined; uncovered (the engine says no test runs it), compile
- * error, timeout and cache hit print when there is one, so a ratchet sees each kind appear and go.
+ * `denominator: <label> n=<int>` lines, one for what each probe that ran examined (V3 7: tests the check ran, changed
+ * test files, canaries, test files run on the base, tripwires), then the mutation probe's (V3 3-2), none when it
+ * placed no mutant. Generated and ran are always there, so zero reads as nothing examined; uncovered (the engine says
+ * no test runs it), compile error, timeout and cache hit print when there is one, so a ratchet sees each kind appear
+ * and go.
  */
 export function denominators(r: GreenReport): string[] {
+  const probes: Array<[string, number | undefined]> = [
+    ["run tests", r.run ? r.run.passed + r.run.failed + r.run.skipped : undefined],
+    ["inventory changed test files", r.inventory?.changed.length],
+    ["canary planted", r.canary?.spots.length],
+    ["reverse test files", r.reverse?.files],
+    ["reach tripwires", r.reach?.tripped.length],
+  ];
+  const ran = probes.filter(([, n]) => n !== undefined).map(([k, n]) => `denominator: green ${k} n=${n}`);
   const m = r.mutate;
-  if (!m) return [];
+  if (!m) return ran;
   const own = m.ran.filter((x) => x.result !== undefined && !x.cached);
   const kinds: Array<[string, number]> = [
     ["uncovered", m.ran.filter((x) => x.reported === "unreached").length],
@@ -70,7 +80,7 @@ export function denominators(r: GreenReport): string[] {
     ["timeout", own.filter((x) => x.result === "timeout").length],
     ["cache hit", m.cacheHits],
   ];
-  return [["generated", m.generated] as const, ["ran", own.length] as const, ...kinds.filter(([, n]) => n > 0)].map(([k, n]) => `denominator: green mutants ${k} n=${n}`);
+  return [...ran, ...[["generated", m.generated] as const, ["ran", own.length] as const, ...kinds.filter(([, n]) => n > 0)].map(([k, n]) => `denominator: green mutants ${k} n=${n}`)];
 }
 
 // GitHub workflow commands: the message escapes %, CR and LF; a property also escapes : and ,

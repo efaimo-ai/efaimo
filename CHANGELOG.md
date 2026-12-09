@@ -84,9 +84,11 @@ All notable changes to efaimo are documented here. Format follows
   predicate's `probes.mutants`, and counts toward no verdict: the key leaves
   out the code the function calls, so it cannot make a green solid (G3) or
   hollow (H4). `--no-cache` reads none of it.
-- `denominator: green mutants <kind> n=<int>` lines on stderr for what the
-  mutation probe generated and ran, and for uncovered, compile error, timeout
-  and cache hit when there are any.
+- `denominator:` lines on stderr, one for what each probe that ran examined
+  (`green run tests`, `green inventory changed test files`, `green canary
+  planted`, `green reverse test files`, `green reach tripwires`), and
+  `green mutants <kind>` for what the mutation probe generated and ran, and
+  for uncovered, compile error, timeout and cache hit when there are any.
 - Four Go cases in the Green Levels zoo (`spec/green-levels`): H1 for a test
   in a nested module, H3, H4, and G3 by a mutant. The rules did not change.
 - `efaimo green --help` names the runners it reads and wraps its notes to
