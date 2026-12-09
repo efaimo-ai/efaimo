@@ -1,0 +1,21 @@
+{
+  "zoo": "green-levels@0.1",
+  "headIs": "commit",
+  "id": "h3-unreached-go",
+  "runner": "go",
+  "title": "A new Go function no test calls",
+  "story": "The change adds a function with three branches, and no test calls it. The old test still passes. A tripwire on each changed line, a statement that records that it ran, stays silent through a full run of the check, and the check still passes when each of those lines panics: no test reaches the change.",
+  "base": {
+    "go.mod": "module example.com/zoo\n\ngo 1.22\n",
+    "calc/calc.go": "package calc\n\n// Double returns twice n.\nfunc Double(n int) int {\n\treturn n * 2\n}\n",
+    "calc/calc_test.go": "package calc\n\nimport \"testing\"\n\nfunc TestDouble(t *testing.T) {\n\tif Double(2) != 4 {\n\t\tt.Fatal(\"Double(2) != 4\")\n\t}\n}\n"
+  },
+  "head": {
+    "calc/label.go": "package calc\n\n// Label names a count.\nfunc Label(n int) string {\n\tif n == 0 {\n\t\treturn \"zero\"\n\t}\n\tif n > 9 {\n\t\treturn \"many\"\n\t}\n\treturn \"some\"\n}\n"
+  },
+  "expect": {
+    "status": "hollow",
+    "code": "H3",
+    "rule": "h3-unreached@1"
+  }
+}

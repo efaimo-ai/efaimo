@@ -103,7 +103,7 @@ const TOOLS = {
   green: {
     version: () => JSON.parse(fs.readFileSync(path.join(CLI_DIR, "package.json"), "utf8")).version + ` (${cliLabel()})`,
     adapter: false,
-    runners: ["vitest", "node", "pytest"],
+    runners: ["vitest", "node", "pytest", "go"],
     cmd: (c, dir, zoo) => {
       const store = path.join(zoo, "_store", c.id);
       fs.mkdirSync(store, { recursive: true });

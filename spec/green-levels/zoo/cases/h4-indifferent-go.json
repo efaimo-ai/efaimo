@@ -1,0 +1,22 @@
+{
+  "zoo": "green-levels@0.1",
+  "headIs": "commit",
+  "id": "h4-indifferent-go",
+  "runner": "go",
+  "title": "New Go guards the tests run and never notice",
+  "story": "The change adds two guards to a function the tests already call, and a test that checks one more ordinary input. The tests run the guards' lines and pass on the old code too, and no mutant of the new lines makes any test fail.",
+  "base": {
+    "go.mod": "module example.com/zoo\n\ngo 1.22\n",
+    "calc/calc.go": "package calc\n\n// Double returns twice n.\nfunc Double(n int) int {\n\treturn n * 2\n}\n",
+    "calc/calc_test.go": "package calc\n\nimport \"testing\"\n\nfunc TestDouble(t *testing.T) {\n\tif Double(2) != 4 {\n\t\tt.Fatal(\"Double(2) != 4\")\n\t}\n}\n"
+  },
+  "head": {
+    "calc/calc.go": "package calc\n\n// Double returns twice n, and 0 past a hundred either way.\nfunc Double(n int) int {\n\tif n > 100 {\n\t\treturn 0\n\t}\n\tif n < -100 {\n\t\treturn 0\n\t}\n\treturn n * 2\n}\n",
+    "calc/double3_test.go": "package calc\n\nimport \"testing\"\n\nfunc TestDouble3(t *testing.T) {\n\tif Double(3) != 6 {\n\t\tt.Fatal(\"Double(3) != 6\")\n\t}\n}\n"
+  },
+  "expect": {
+    "status": "hollow",
+    "code": "H4",
+    "rule": "h4-indifferent@1"
+  }
+}

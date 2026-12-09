@@ -1,0 +1,22 @@
+{
+  "zoo": "green-levels@0.1",
+  "headIs": "commit",
+  "id": "solid-mutant-go",
+  "runner": "go",
+  "title": "A new Go function whose test catches a mutant",
+  "story": "The new test does not compile on the old tree, where the function does not exist, so the old code cannot tell. A mutant of the new comparison makes the test fail: the test guards the change.",
+  "base": {
+    "go.mod": "module example.com/zoo\n\ngo 1.22\n",
+    "calc/calc.go": "package calc\n\n// Double returns twice n.\nfunc Double(n int) int {\n\treturn n * 2\n}\n",
+    "calc/calc_test.go": "package calc\n\nimport \"testing\"\n\nfunc TestDouble(t *testing.T) {\n\tif Double(2) != 4 {\n\t\tt.Fatal(\"Double(2) != 4\")\n\t}\n}\n"
+  },
+  "head": {
+    "calc/clamp.go": "package calc\n\n// Clamp caps n at 10, and past it gives 0.\nfunc Clamp(n int) int {\n\tif n > 10 {\n\t\treturn 0\n\t}\n\treturn n\n}\n",
+    "calc/clamp_test.go": "package calc\n\nimport \"testing\"\n\nfunc TestClamp(t *testing.T) {\n\tif Clamp(11) != 0 || Clamp(10) != 10 {\n\t\tt.Fatal(\"Clamp\")\n\t}\n}\n"
+  },
+  "expect": {
+    "status": "solid",
+    "code": "G3",
+    "rule": "g3-mutant-killed@1"
+  }
+}

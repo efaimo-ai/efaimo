@@ -35,18 +35,21 @@ const built = new Map(
     .map(([id, , dir]) => [id!, dir!]),
 );
 const hasPytest = spawnSync(process.platform === "win32" ? "python" : "python3", ["-c", "import pytest"], { windowsHide: true }).status === 0;
+// the green-runners CI job installs go and pytest and fails on a skip
+const hasGo = spawnSync("go", ["version"], { windowsHide: true }).status === 0;
 
 describe("green levels zoo", () => {
   it("has a case for every verdict, and the builder built every case", () => {
     // denominator: an empty or shrunken zoo must not pass as a clean one
-    expect(cases.length).toBeGreaterThanOrEqual(15);
+    expect(cases.length).toBeGreaterThanOrEqual(19);
+    expect(cases.filter((c) => c.runner === "go").length).toBeGreaterThanOrEqual(4);
     expect([...built.keys()].sort()).toEqual(cases.map((c) => c.id).sort());
     const seen = new Set(cases.map((c) => `${c.expect.status} ${c.expect.code ?? ""}`.trim()));
     for (const v of ["solid G3", "hollow H1", "hollow H2", "hollow H3", "hollow H4", "unproven G2", "nothing to check", "red"]) expect(seen, v).toContain(v);
   });
 
   for (const c of cases) {
-    it.skipIf(c.runner === "pytest" && !hasPytest)(`${c.id}: ${c.expect.status}${c.expect.code ? ` (${c.expect.code})` : ""}`, { timeout: 180_000 }, async () => {
+    it.skipIf((c.runner === "pytest" && !hasPytest) || (c.runner === "go" && !hasGo))(`${c.id}: ${c.expect.status}${c.expect.code ? ` (${c.expect.code})` : ""}`, { timeout: 300_000 }, async () => {
       const r = await runGreen({ cwd: built.get(c.id)!, budgetMs: 150_000, network: false, mutants: 10, cache: false });
       expect([r.verdict.status, r.verdict.code], r.verdict.reason).toEqual([c.expect.status, c.expect.code]);
       if (c.expect.rule) expect(r.verdict.rule).toBe(c.expect.rule);
