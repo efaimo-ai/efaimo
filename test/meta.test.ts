@@ -56,8 +56,10 @@ describe("meta", () => {
     expect(server.version).toBe(pkg.version);
     expect(server.packages).toHaveLength(1);
     expect(server.packages[0]).toMatchObject({ registryType: "npm", identifier: pkg.name, version: pkg.version });
-    // The registry rejects a description over 100 characters at publish time.
+    // The registry rejects a description or a title over 100 characters at publish time (server.schema.json
+    // 2025-12-11); the title is what a registry shows as the server's name.
     expect(server.description.length).toBeLessThanOrEqual(100);
+    expect((server as { title?: string }).title).toBe(pkg.name);
   });
 
   it("rule ids are unique", () => {

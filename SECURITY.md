@@ -2,9 +2,12 @@
 
 ## Reporting a vulnerability
 
-Email **hello@efaimo.ai** with details and, if possible, a
-reproduction. Please do not open a public issue for a vulnerability. We aim to
-acknowledge within a few days.
+Email **security@efaimo.ai** with details and, if possible, a
+reproduction, or use GitHub's **Report a vulnerability** button on this
+repository's Security tab
+(https://github.com/efaimo-ai/efaimo/security/advisories/new). Please do not
+open a public issue for a vulnerability. We aim to acknowledge within a few
+days.
 
 ## Scope and threat model
 

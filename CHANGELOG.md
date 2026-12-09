@@ -21,8 +21,16 @@ All notable changes to efaimo are documented here. Format follows
   mutants run the changed files' packages with `-run` built from the tests
   they declare, and green's own mutator has Go operators: comparisons,
   `&&` and `||`, `true` and `false`, `+` and `-`, integers, and a return of
-  the function's zero values. Go lines take no tripwire yet, so a Go change
-  never gets H3. When a changed test file never ran, the cause names the
+  the function's zero values. go test runs with `-count=1`, because go
+  replays a passing package's cached result while its test binary is
+  unchanged, and a test that runs another package through `go run` keeps
+  its binary when only that package changes; a `-count` in the check comes
+  later and wins. Go lines take tripwires, so a Go change can come out H3: a
+  tripwire is a function literal that appends a line to green's mark file,
+  put before each changed statement, with `os` imported under its own name
+  on the package clause's line so that no line moves, and the throw run
+  makes it a `panic`. Python lines still take none, so a Python change never
+  gets H3. When a changed test file never ran, the cause names the
   nested module it is in, the package patterns it is outside, or asks
   `go test -list .` and names the build constraint that left it out. A
   changed Go file that this machine's build leaves out and the build for one
@@ -79,6 +87,19 @@ All notable changes to efaimo are documented here. Format follows
 - `denominator: green mutants <kind> n=<int>` lines on stderr for what the
   mutation probe generated and ran, and for uncovered, compile error, timeout
   and cache hit when there are any.
+- Four Go cases in the Green Levels zoo (`spec/green-levels`): H1 for a test
+  in a nested module, H3, H4, and G3 by a mutant. The rules did not change.
+- `efaimo green --help` names the runners it reads and wraps its notes to
+  the terminal, 80 columns when the output is not one.
+
+### Changed
+
+- The MCP Registry listing has a title, `efaimo`, and its description says
+  what `efaimo mcp --green` adds. The npm package's homepage is
+  https://efaimo.com.
+- `SECURITY.md` takes vulnerability reports at security@efaimo.ai, the
+  address efaimo.com's `security.txt` gives, or through GitHub's private
+  vulnerability reporting on the repository.
 
 ### Fixed
 
@@ -97,6 +118,17 @@ All notable changes to efaimo are documented here. Format follows
 - `efaimo green`: a canary planted beside a test file at the repository
   root was read as never collected, because its path kept a leading `./`
   that the runner's report does not have.
+- An error written to a pipe or a file carries no colour codes. On Windows
+  every `error:` line was coloured, a redirected one included.
+- `efaimo green`: when green could not judge, its reason is said once, not
+  again as a gap line under the verdict.
+- `efaimo green`: the operator a caught or surviving mutant changed is
+  quoted without the spaces around it, `(a.mjs:2, >)` rather than
+  `(a.mjs:2,  > )`, in the reason and in the annotations.
+- `efaimo green` in a shallow clone, such as `actions/checkout` makes by
+  default, says to fetch the history (`fetch-depth: 0`) or pass `--base`,
+  where it said the commit had no parent here; on a repository's first
+  commit it says that.
 
 ## [0.7.1] - 2026-12-08
 
