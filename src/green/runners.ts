@@ -561,7 +561,10 @@ const go: Adapter = {
       // a suite's methods run under a top-level test that may live in another file, so such a package runs whole
       if (decl.every((d) => d.tops.length && !d.methods.length)) run = [`-run=^(${[...new Set(decl.flatMap((d) => d.tops))].join("|")})$`];
     }
-    return { cmd: process.execPath, args: [helper, report, "test", "-json", ...own, ...run, ...pkgs, ...(cut < 0 ? [] : step.args.slice(cut))], env: step.env, report };
+    // -count=1: go test replays a passing package's result while its test binary is unchanged, and a test that runs
+    // another package through `go run` or a built binary keeps its binary when only that package changes, so a mutant
+    // there would read as survived and a tripwire as silent; a -count the check gives itself comes later and wins
+    return { cmd: process.execPath, args: [helper, report, "test", "-json", "-count=1", ...own, ...run, ...pkgs, ...(cut < 0 ? [] : step.args.slice(cut))], env: step.env, report };
   },
   read(report, root) {
     let text: string;
@@ -668,11 +671,14 @@ const go: Adapter = {
     }
     return total(files);
   },
-  canary(sibling, nonce, root) {
+  canary(sibling, nonce, root, run) {
     // the sibling's package clause, so an external test package (`package x_test`) gets a canary of its own kind
     const pkg = /^package\s+(\w+)/m.exec(readOr(path.join(root, sibling)))?.[1] ?? "main";
     const dir = path.posix.dirname(sibling);
-    return { file: `${dir === "." ? "" : dir + "/"}efaimo_canary_${nonce}_test.go`, body: `package ${pkg}\n\nimport "testing"\n\nfunc TestEfaimoCanary_${nonce}(t *testing.T) {\n\tt.Fatal("efaimo canary ${nonce}")\n}\n` };
+    const file = `${dir === "." ? "" : dir + "/"}efaimo_canary_${nonce}_test.go`;
+    // `run` is a tripwire statement (trip(..., "go")): a passing test that records the control mark
+    if (run) return { file, body: `package ${pkg}\n\nimport (\n\t"testing"\n\tefaimoGreenOS "os"\n)\n\nfunc TestEfaimoCanary_${nonce}(t *testing.T) {\n\t${run}\n}\n` };
+    return { file, body: `package ${pkg}\n\nimport "testing"\n\nfunc TestEfaimoCanary_${nonce}(t *testing.T) {\n\tt.Fatal("efaimo canary ${nonce}")\n}\n` };
   },
 };
 

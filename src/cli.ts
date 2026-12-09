@@ -88,8 +88,16 @@ function windowSetup(opts: { window?: string }): void {
   setContextWindow(n);
 }
 
+// picocolors turns colour on for every Windows console, a redirected stderr included, so an error line read from a
+// file or a pipe carried escape codes; it is red only on a terminal
+function errorLine(message: string): string {
+  const line = `error: ${safeText(message)}`;
+  const forced = process.env.FORCE_COLOR !== undefined && process.env.FORCE_COLOR !== "0";
+  return (process.stderr.isTTY === true || forced) && process.env.NO_COLOR === undefined && !process.argv.includes("--no-color") ? pc.red(line) : line;
+}
+
 function fail(message: string): never {
-  console.error(pc.red(`error: ${safeText(message)}`));
+  console.error(errorLine(message));
   process.exit(2);
 }
 
@@ -789,22 +797,34 @@ program
   .option("--predicate <file>", "also write the verdict as an attestation predicate (type https://efaimo.com/green/v0)")
   .option("--json", "print JSON")
   .option("--no-color", "disable colors")
-  .addHelpText(
-    "after",
-    "\nGreen writes nothing in your checkout. The tests run in a temporary git worktree of the judged tree, which\n" +
-      "shares your .git and links your node_modules, so a test that runs git or writes into node_modules reaches\n" +
-      "them. Variables whose names look like credentials are removed from the environment, and HOME, APPDATA and\n" +
-      "the temp folder are moved into green's temporary folder.\n" +
-      "Verdicts are kept in your cache folder (efaimo/green, or EFAIMO_GREEN_STORE), so the same tree is judged once.\n" +
-      "Mutants come from --mutation-report when given, else StrykerJS (JavaScript and TypeScript lines) or mutmut 3.9 or\n" +
-      "later (Python lines, when the check runs pytest) when the repository has it, else green's own; when a borrowed engine\n" +
-      "decides nothing, green's own fill in on the changed lines it missed. A mutant decides only after green ran it alone\n" +
-      "with the check; a --mutation-report result alone never does. Green keeps each mutant's result, keyed on its function,\n" +
-      "the tests that ran and the lockfiles, and a later judgment runs the mutants it saw caught first; a result read back\n" +
-      "is marked cached and decides nothing. The mutation counts go to stderr as denominator: lines.\n" +
-      "In GitHub Actions it also writes check annotations and a step summary.\n" +
-      "exit: 0 no hollow green, or nothing to check · 1 a hollow green · 2 the check is red, or green cannot judge it",
-  )
+  .addHelpText("after", () => {
+    // wrapped to the terminal the way commander wraps the options above, so an 80-column terminal breaks no word
+    const width = Math.max(40, process.stdout.columns || 80);
+    const fill = (text: string) => {
+      const out: string[] = [];
+      let cur = "";
+      for (const w of text.split(" ")) {
+        if (cur && (cur + " " + w).length > width) {
+          out.push(cur);
+          cur = w;
+        } else cur = cur ? cur + " " + w : w;
+      }
+      return [...out, cur].join("\n");
+    };
+    return (
+      "\n" +
+      [
+        "Runners green reads: vitest, jest, node --test, pytest and go test.",
+        "Green writes nothing in your checkout. The tests run in a temporary git worktree of the judged tree, which shares your .git and links your node_modules, so a test that runs git or writes into node_modules reaches them. Variables whose names look like credentials are removed from the environment, and HOME, APPDATA and the temp folder are moved into green's temporary folder.",
+        "Verdicts are kept in your cache folder (efaimo/green, or EFAIMO_GREEN_STORE), so the same tree is judged once.",
+        "Mutants come from --mutation-report when given, else StrykerJS (JavaScript and TypeScript lines) or mutmut 3.9 or later (Python lines, when the check runs pytest) when the repository has it, else green's own; when a borrowed engine decides nothing, green's own fill in on the changed lines it missed. A mutant decides only after green ran it alone with the check; a --mutation-report result alone never does. Green keeps each mutant's result, keyed on its function, the tests that ran and the lockfiles, and a later judgment runs the mutants it saw caught first; a result read back is marked cached and decides nothing. The mutation counts go to stderr as denominator: lines.",
+        "In GitHub Actions it also writes check annotations and a step summary.",
+        "exit: 0 no hollow green, or nothing to check · 1 a hollow green · 2 the check is red, or green cannot judge it",
+      ]
+        .map(fill)
+        .join("\n")
+    );
+  })
   .action(
     async (
       dir: string,
@@ -858,6 +878,6 @@ program
   });
 
 program.parseAsync(process.argv).catch((e: unknown) => {
-  console.error(pc.red(`error: ${safeText(e instanceof Error ? e.message : String(e))}`));
+  console.error(errorLine(e instanceof Error ? e.message : String(e)));
   process.exitCode = 2;
 });

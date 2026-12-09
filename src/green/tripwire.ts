@@ -1,6 +1,6 @@
 /**
  * Tripwires: green's own proof that no test reaches a changed line (H3). At the
- * start of each changed JavaScript or TypeScript line where a statement can
+ * start of each changed JavaScript, TypeScript or Go line where a statement can
  * start, green puts a statement that records the line's name two ways (a line
  * appended to a file, and a directory made in a folder beside it), then runs the
  * whole check once. The paths are written into the statement, so every process of
@@ -14,7 +14,10 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { codeMask } from "./mutate.js";
+import { codeMask, type Lang } from "./mutate.js";
+
+// the name a Go file imports "os" under for its tripwires, on the package clause's own line
+const GO_OS = "efaimoGreenOS";
 
 // what an open bracket is: a block ("b"), a class body ("c"), a type ("t"), any other brace ("o"), a paren or a bracket
 type Open = "b" | "c" | "t" | "o" | "(" | "[";
@@ -25,11 +28,108 @@ const BLOCK = /(?:\)(?:\s*:\s*[^;{}()=\s][^;{}()=]*)?|=>|\b(?:else|try|catch|fin
 const NO_START = /^(?:[.)\],?:+\-*\/%=<>&|^!~#}]|(?:else|catch|finally|case|default|in|instanceof|as|satisfies|extends|implements)\b)/;
 
 /**
- * Whether a file can take tripwires: plain JavaScript and TypeScript modules.
+ * Whether a file can take tripwires: plain JavaScript and TypeScript modules, and Go source files.
  * shortcut: JSX, TSX, .vue, .svelte and .astro mix markup into code, and a line of markup after a ";" reads as a statement start, so those files take none; parse the markup when H3 is needed there
  */
 export function trippable(file: string): boolean {
-  return /\.[cm]?[jt]s$/.test(file) && !/\.d\.[cm]?ts$/.test(file);
+  return (/\.[cm]?[jt]s$/.test(file) && !/\.d\.[cm]?ts$/.test(file)) || (file.endsWith(".go") && !file.endsWith("_test.go"));
+}
+
+// a Go line that starts like this continues a statement or cannot follow one
+const GO_NO_START = /^(?:[.)\],:;}=]|(?:case|default|else)\b)/;
+
+/** Go ends a statement at a line break after these tokens: an identifier, a keyword such as return, a literal, `)`, `]`, `}`, `++` or `--`. */
+function goEnds(last: string, prev: string): boolean {
+  return /[\w"')\]}]/.test(last) || ((last === "+" || last === "-") && prev === last);
+}
+
+/**
+ * What a Go "{" opens, from the statement before it: a struct or interface type, a function body (a func literal's
+ * too, unless the func is the element type of a slice or map literal), the block of if, for, switch, select or else,
+ * a bare block, or else a composite literal.
+ */
+function goBraceKind(head: string, outer: Open | undefined): Open {
+  if (outer === "t") return "t";
+  const h = head.trim();
+  if (/\b(?:struct|interface)$/.test(h)) return "t";
+  const f = h.search(/\bfunc\b(?![\s\S]*\bfunc\b)/);
+  if (f >= 0) return /\]\s*$/.test(h.slice(0, f)) ? "o" : "b";
+  if (outer !== undefined && outer !== "b") return "o";
+  if (!h) return "b";
+  // `range []int{1, 2} {`: a literal of a slice, array or map type may stand in a header without parentheses
+  return /^(?:if|for|switch|select|else)\b/.test(h) && !/\]\s*\*?[\w.]+$/.test(h) ? "b" : "o";
+}
+
+/** Where the package clause's name ends, outside comments and strings; -1 when the file has none. */
+function goPackageEnd(text: string, mask: Uint8Array): number {
+  for (const m of text.matchAll(/(?:^|\n)[ \t]*package[ \t]+\w+/g)) if (mask[m.index! + m[0].indexOf("package")] === 0) return m.index! + m[0].length;
+  return -1;
+}
+
+/**
+ * The changed Go lines that can take a tripwire: the line starts inside a function's block (not a type, a literal,
+ * parentheses or brackets), outside any string or comment, after a statement ended (`;`, a block's `{`, a case's
+ * or label's `:`, or a line break where Go puts a semicolon), and does not begin with case, default, else or a
+ * closing bracket. A file whose brackets do not balance, or that has no package clause, takes none. A line read
+ * wrongly here fails to compile with the tripwire in it, and that run is a gap, never H3.
+ */
+function goSpots(text: string, lines: number[]): { spots: Array<{ line: number; at: number }>; refused: number } {
+  const none = { spots: [], refused: lines.length };
+  const mask = codeMask(text, "go");
+  if (goPackageEnd(text, mask) < 0) return none;
+  const want = new Set(lines);
+  const ctx = new Map<number, { top: Open | undefined; last: string; prev: string; inside: boolean }>();
+  // each open bracket, and where the statement it stands in began: a type, a literal or an expression's func body
+  // closes back into that statement
+  const stack: Array<{ kind: Open; head: number }> = [];
+  let last = "";
+  let prev = "";
+  let headAt = 0;
+  let line = 1;
+  const top = () => stack.at(-1)?.kind;
+  const atStmt = () => top() === undefined || top() === "b";
+  for (let k = 0; k < text.length; k++) {
+    const c = text[k]!;
+    if (c === "\n") {
+      line++;
+      if (want.has(line)) ctx.set(line, { top: top(), last, prev, inside: mask[k] !== 0 });
+      if (mask[k] === 0 && atStmt() && goEnds(last, prev)) headAt = k + 1;
+      continue;
+    }
+    if (mask[k] === 1) {
+      // a string or rune literal ends a statement like an identifier does
+      prev = last;
+      last = '"';
+      continue;
+    }
+    if (mask[k] !== 0 || /\s/.test(c)) continue;
+    if (c === "{") {
+      const head = [...text.slice(headAt, k)].map((ch, i) => (mask[headAt + i] === 0 ? ch : " ")).join("");
+      stack.push({ kind: goBraceKind(head, top()), head: headAt });
+      headAt = k + 1;
+    } else if (c === "(" || c === "[") stack.push({ kind: c, head: headAt });
+    else if (c === "}" || c === ")" || c === "]") {
+      const open = stack.pop();
+      const ok = c === "}" ? open !== undefined && open.kind !== "(" && open.kind !== "[" : open?.kind === (c === ")" ? "(" : "[");
+      if (!ok) return none;
+      if (c === "}") headAt = open!.kind === "b" && atStmt() ? k + 1 : open!.head;
+    } else if (c === ";" && !/^\s*(?:if|for|switch|else\s+if)\b/.test(text.slice(headAt, k))) headAt = k + 1;
+    prev = last;
+    last = c;
+  }
+  if (stack.length) return none;
+  const starts = [0];
+  for (let k = 0; k < text.length; k++) if (text[k] === "\n") starts.push(k + 1);
+  const spots: Array<{ line: number; at: number }> = [];
+  for (const ln of lines) {
+    const x = ctx.get(ln);
+    let at = starts[ln - 1];
+    if (!x || at === undefined) continue;
+    while (text[at] === " " || text[at] === "\t") at++;
+    const ended = x.last === ";" || x.last === "{" || x.last === ":" || goEnds(x.last, x.prev);
+    if (!x.inside && x.top === "b" && ended && mask[at] === 0 && at < text.length && text[at] !== "\n" && !GO_NO_START.test(text.slice(at, at + 40))) spots.push({ line: ln, at });
+  }
+  return { spots, refused: lines.length - spots.length };
 }
 
 function braceKind(head: string, outer: Open | undefined): Open {
@@ -47,7 +147,8 @@ function braceKind(head: string, outer: Open | undefined): Open {
  * A file whose brackets do not balance once strings and comments are set aside
  * takes none.
  */
-export function tripwireSpots(text: string, lines: number[]): { spots: Array<{ line: number; at: number }>; refused: number } {
+export function tripwireSpots(text: string, lines: number[], lang: Lang = "js"): { spots: Array<{ line: number; at: number }>; refused: number } {
+  if (lang === "go") return goSpots(text, lines);
   const mask = codeMask(text);
   const want = new Set(lines);
   const ctx = new Map<number, { top: Open | undefined; last: string; closed: Open | undefined; inside: boolean }>();
@@ -107,23 +208,32 @@ export function tripwireSpots(text: string, lines: number[]): { spots: Array<{ l
  * and a directory made in `<marks>.d`. A test that stubs one write does not silence
  * the other, and neither write can throw into the line it stands on.
  */
-export function trip(marks: string, id: string): string {
+export function trip(marks: string, id: string, lang: Lang = "js"): string {
+  const dir = JSON.stringify(path.join(`${marks}.d`, encodeURIComponent(id)));
+  // JSON's string escapes are Go's too; a func literal declares nothing in the block, so a goto past it still compiles
+  if (lang === "go") return `func() { _ = ${GO_OS}.MkdirAll(${dir}, 0777); if f, err := ${GO_OS}.OpenFile(${JSON.stringify(marks)}, ${GO_OS}.O_APPEND|${GO_OS}.O_CREATE|${GO_OS}.O_WRONLY, 0666); err == nil { _, _ = f.WriteString(${JSON.stringify(`${id}\n`)}); _ = f.Close() } }(); `;
   // shortcut: Node older than 22.3 has no getBuiltinModule, so no mark lands, the control's neither, and H3 never fires there; fall back to require or import when such a check needs H3
   const fsm = `process.getBuiltinModule("node:fs")`;
-  return `try { ${fsm}.mkdirSync(${JSON.stringify(path.join(`${marks}.d`, encodeURIComponent(id)))}, { recursive: true }); } catch {} try { ${fsm}.appendFileSync(${JSON.stringify(marks)}, ${JSON.stringify(`${id}\n`)}); } catch {} `;
+  return `try { ${fsm}.mkdirSync(${dir}, { recursive: true }); } catch {} try { ${fsm}.appendFileSync(${JSON.stringify(marks)}, ${JSON.stringify(`${id}\n`)}); } catch {} `;
 }
 
 /** A statement that fails the line it stands on, naming it as `green tripwire [<id>]` for the runner to report. */
-export function throwAt(id: string): string {
-  return `throw new Error(${JSON.stringify(`green tripwire [${id}]`)}); `;
+export function throwAt(id: string, lang: Lang = "js"): string {
+  const say = JSON.stringify(`green tripwire [${id}]`);
+  return lang === "go" ? `panic(${say}); ` : `throw new Error(${say}); `;
 }
 
-/** `text` with `put("<file>:<line>")` at each spot (`trip` to record, `throwAt` to fail). No line moves. */
+/**
+ * `text` with `put("<file>:<line>")` at each spot (`trip` to record, `throwAt` to fail). No line moves: a Go file
+ * whose statements use the marks' import gets it on its package clause's line (`package x; import ... "os"`).
+ */
 export function plant(text: string, file: string, spots: Array<{ line: number; at: number }>, put: (id: string) => string): string {
+  const ins = [...spots].sort((x, y) => x.at - y.at).map((s) => ({ at: s.at, put: put(`${file}:${s.line}`) }));
+  if (file.endsWith(".go") && ins.some((x) => x.put.includes(`${GO_OS}.`))) ins.unshift({ at: goPackageEnd(text, codeMask(text, "go")), put: `; import ${GO_OS} "os"` });
   let out = "";
   let from = 0;
-  for (const s of [...spots].sort((x, y) => x.at - y.at)) {
-    out += text.slice(from, s.at) + put(`${file}:${s.line}`);
+  for (const s of ins) {
+    out += text.slice(from, s.at) + s.put;
     from = s.at;
   }
   return out + text.slice(from);

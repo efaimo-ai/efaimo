@@ -123,7 +123,15 @@ export function resolveChange(cwd: string, opts: { base?: string; head?: string 
       baseWhy = "uncommitted changes";
     } else {
       const parent = tryGit(rootAbs, ["rev-parse", "-q", "--verify", headCommit + "^1"]);
-      if (!parent) throw new GreenError("the judged commit has no parent here (the first commit, or a shallow clone); pass --base");
+      if (!parent) {
+        // actions/checkout fetches one commit by default, and that is the first place a CI user meets this
+        const shallow = tryGit(rootAbs, ["rev-parse", "--is-shallow-repository"]) === "true";
+        throw new GreenError(
+          shallow
+            ? "this is a shallow clone, so the judged commit's parent is not here: fetch the history (actions/checkout with fetch-depth: 0, or git fetch --unshallow) or pass --base"
+            : "the judged commit is the repository's first, so there is no earlier commit to judge it against; pass --base",
+        );
+      }
       base = parent;
       baseWhy = "last commit";
     }

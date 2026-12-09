@@ -395,6 +395,15 @@ describe("green zoo: vitest", () => {
     );
   });
 
+  it("a mutant whose test fails with ENOENT is killed: a mutant deletes no file, so its code named a wrong path", T, async () => {
+    const t = VT + 'import fs from "node:fs";\nimport { dataPath } from "./data.mjs";\ntest("data", () => { fs.readFileSync(new URL("./" + dataPath(1), import.meta.url)); expect(true).toBe(true); });\n';
+    const z = zoo({ "package.json": PKG("vitest run"), "src/a.txt": "x\n", "src/b.txt": "x\n", "src/data.mjs": 'export const dataPath = (n) => "a.txt";\n', "src/data.test.ts": t });
+    z.commit({ "src/data.mjs": 'export function dataPath(n) {\n  if (n > 100) return "big.txt";\n  if (n < 0) return "neg.txt";\n  return "b.txt";\n}\n' });
+    const r = await judge(z.dir);
+    expect([r.verdict.status, r.verdict.rule], r.verdict.reason).toEqual(["solid", "g3-mutant-killed@1"]);
+    expect(r.mutate?.ran.find((m) => m.at === "src/data.mjs:4")).toMatchObject({ op: "return", result: "killed" });
+  });
+
   it("red is not judged", T, async () => {
     const z = zoo({ "package.json": PKG("vitest run"), "src/a.test.ts": `import { test, expect } from "vitest";\ntest("a", () => expect(1).toBe(1));\n` });
     z.commit({ "src/a.test.ts": `import { test, expect } from "vitest";\ntest("a", () => expect(1).toBe(2));\n` });
@@ -770,21 +779,44 @@ describe.skipIf(!hasGo)("green zoo: go test", () => {
   it("H4: tests that pass on the base, and every mutant on the changed lines survives or does not compile", TG, async () => {
     const z = zoo(calc, { vitest: false });
     z.commit({
-      // "hi " - name does not compile: a mutant the compiler rejects is no kill
-      "calc/calc.go": 'package calc\n\nfunc Double(n int) int {\n\treturn n * 2\n}\n\nfunc Label(n int) string {\n\tif n == 0 {\n\t\treturn "zero"\n\t}\n\tif n > 9 {\n\t\treturn "many"\n\t}\n\treturn "some"\n}\n\nfunc Greet(name string) string {\n\tmsg := "hi " + name\n\treturn msg\n}\n',
+      // the tests call Double(2) and Double(3): the new guards run and decide nothing; "hi " - name does not compile,
+      // and a mutant the compiler rejects is no kill
+      "calc/calc.go": 'package calc\n\nfunc Double(n int) int {\n\tif n > 100 {\n\t\treturn 0\n\t}\n\tif n < -100 {\n\t\treturn 0\n\t}\n\tmsg := "hi " + greet\n\t_ = msg\n\treturn n * 2\n}\n\nvar greet = "a"\n',
       "calc/calc_test.go": goTest("calc", "TestDouble", '\tif Double(2) != 4 {\n\t\tt.Fatal("Double(2) != 4")\n\t}\n') + "\n" + goTest("calc", "TestDouble3", '\tif Double(3) != 6 {\n\t\tt.Fatal("Double(3) != 6")\n\t}\n').replace(/^package calc\n\nimport "testing"\n\n/, ""),
     });
     const r = await judge(z.dir);
-    expect([r.verdict.code, r.verdict.rule, r.reverse?.cls, r.reverse?.stable]).toEqual(["H4", "h4-indifferent@1", "pass", true]);
+    expect([r.verdict.code, r.verdict.rule, r.reverse?.cls, r.reverse?.stable], r.verdict.reason).toEqual(["H4", "h4-indifferent@1", "pass", true]);
+    // the guards' lines and the msg lines ran, so H3 does not stand in for H4
+    expect(r.reach?.marked).toEqual(["calc/calc.go:4", "calc/calc.go:7", "calc/calc.go:10", "calc/calc.go:11"]);
     expect(r.mutate?.ran.map((m) => [m.at, m.op, m.result])).toEqual([
-      ["calc/calc.go:8", "==", "survived"],
-      ["calc/calc.go:9", "return", "survived"],
-      ["calc/calc.go:11", " > ", "survived"],
-      ["calc/calc.go:12", "return", "survived"],
-      ["calc/calc.go:14", "return", "survived"],
-      ["calc/calc.go:18", " + ", "load_error"],
-      ["calc/calc.go:19", "return", "survived"],
+      ["calc/calc.go:4", " > ", "survived"],
+      ["calc/calc.go:5", "int", "survived"],
+      ["calc/calc.go:7", " < ", "survived"],
+      ["calc/calc.go:8", "int", "survived"],
+      ["calc/calc.go:10", " + ", "load_error"],
     ]);
+  });
+
+  it("H3: tripwires on a new Go file no test calls stay silent through a full run, and the lines then panic and the check still passes", TG, async () => {
+    const z = zoo(calc, { vitest: false });
+    z.commit({ "calc/label.go": 'package calc\n\n// Label names a count.\nfunc Label(n int) string {\n\tif n == 0 {\n\t\treturn "zero"\n\t}\n\tif n > 9 {\n\t\treturn "many"\n\t}\n\treturn "some"\n}\n' });
+    const r = await judge(z.dir);
+    expect([r.verdict.status, r.verdict.code, r.verdict.rule], r.verdict.reason).toEqual(["hollow", "H3", "h3-unreached@1"]);
+    expect(r.reach).toMatchObject({ tripped: [5, 6, 8, 9, 11].map((n) => `calc/label.go:${n}`), marked: [], pass: true, control: true, confirmed: true });
+    expect(r.verdict.reason).toBe("no test was seen running the changed lines calc/label.go:5-6,8-9,11: none of the 5 tripwires green put on them went off in a full run of go test ./..., and go test ./... still passed with each of those lines throwing");
+  });
+
+  it("a test that runs another package with go run sees that package's mutants and tripwires: go test reruns it, never replays its cached pass", TG, async () => {
+    const e2e = (extra = "") => `package e2e\n\nimport (\n\t"os/exec"\n\t"strings"\n\t"testing"\n)\n\nfunc TestLabel(t *testing.T) {\n\tout, err := exec.Command("go", "run", "../cmd/label").Output()\n\tif err != nil || !strings.Contains(string(out), "zero many some") {\n\t\tt.Fatalf("got %q %v", out, err)\n\t}\n}\n${extra}`;
+    const z = zoo({ ...calc, "cmd/label/main.go": 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("zero many some")\n}\n', "e2e/e2e_test.go": e2e() }, { vitest: false });
+    // the changed test passes on the base too, and e2e's test binary does not change when cmd/label does
+    z.commit({
+      "cmd/label/main.go": 'package main\n\nimport "fmt"\n\nfunc label(n int) string {\n\tif n == 0 {\n\t\treturn "zero"\n\t}\n\tif n > 9 {\n\t\treturn "many"\n\t}\n\treturn "some"\n}\n\nfunc main() {\n\tfmt.Println(label(0), label(10), label(5))\n}\n',
+      "e2e/e2e_test.go": e2e('\nfunc TestLabelStarts(t *testing.T) {\n\tout, _ := exec.Command("go", "run", "../cmd/label").Output()\n\tif !strings.HasPrefix(string(out), "zero") {\n\t\tt.Fatalf("got %q", out)\n\t}\n}\n'),
+    });
+    const r = await judge(z.dir);
+    expect([r.reverse?.cls, r.verdict.status, r.verdict.rule], r.verdict.reason).toEqual(["pass", "solid", "g3-mutant-killed@1"]);
+    expect(r.mutate?.ran.at(-1)).toMatchObject({ at: "cmd/label/main.go:6", result: "killed" });
   });
 
   it("G3: the change's test fails on the base, on a t.Fatal, at the module root", TG, async () => {
@@ -806,8 +838,11 @@ describe.skipIf(!hasGo)("green zoo: go test", () => {
     const r = await judge(z.dir);
     expect(r.change.head).toBe("working tree");
     expect([r.reverse?.cls, r.verdict.rule]).toEqual(["load", "g3-mutant-killed@1"]);
-    expect(r.reverse?.first).toMatch(/undefined: Clamp/);
+    // the compiler's own line, which names the file, with no second file name in front of it
+    expect(r.reverse?.first).toMatch(/^calc[\\/]clamp_test\.go:\d+:\d+: undefined: Clamp/);
     expect(r.mutate?.ran.at(-1)).toMatchObject({ at: "calc/clamp.go:4", op: " > ", result: "killed" });
+    // the operator as a reader names it, not with the spaces the mutator matched it by
+    expect(r.verdict.reason).toBe("go test ./... caught a mutant on a changed line (calc/clamp.go:4, >)");
   });
 
   it("a changed test file that declares no test to run counts as run when its package's tests ran: a helper, an Example with no output, a testdata fixture", TG, async () => {

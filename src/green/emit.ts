@@ -102,7 +102,7 @@ export function githubAnnotations(r: GreenReport): string[] {
   } else if ((s === "hollow" || s === "unproven") && r.mutate) {
     for (const m of r.mutate.ran.filter((x) => x.result === "survived" && !x.cached)) {
       const p = at(m.at);
-      out.push(`::warning file=${prop(p.file)},line=${p.line},title=${prop("green: mutant survived")}::${msg(`changing this line (${m.op}) left ${r.check?.label ?? "the check"} green`)}`);
+      out.push(`::warning file=${prop(p.file)},line=${p.line},title=${prop("green: mutant survived")}::${msg(`changing this line (${m.op.trim()}) left ${r.check?.label ?? "the check"} green`)}`);
     }
   }
   // hints are warnings at any verdict: they say where a failure can be hidden, and the canary says whether it was

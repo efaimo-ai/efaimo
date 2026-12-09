@@ -143,7 +143,11 @@ function classify(rep: RunReport | null, p: { code: number | null; out: string; 
       if (LOAD_STRICT.test(a.msg) || GONE.test(a.msg) || LOAD_SYMBOL.test(head)) return { cls: "load", first, strict: LOAD_STRICT.test(a.msg) };
       return { cls: "runtime", first, strict: false };
     }
-    if (f.loadError) return { cls: "load", first: `${file}: ${f.loadError.split("\n")[0]}`.slice(0, 200), strict: LOAD_STRICT.test(f.loadError) };
+    if (f.loadError) {
+      // a compiler's line already names the file it stopped in, which need not be this one (`a_test.go: .\time_test.go:34:30: ...`)
+      const line = f.loadError.split("\n")[0]!;
+      return { cls: "load", first: (/^[\w.\\/-]+\.\w+:\d+/.test(line) ? line : `${file}: ${line}`).slice(0, 200), strict: LOAD_STRICT.test(f.loadError) };
+    }
   }
   if (p.code !== 0) return { cls: "runtime", first: p.out.trim().split("\n").slice(-1)[0]?.slice(0, 200) ?? null, strict: false };
   return { cls: rep.passed > 0 ? "pass" : "no_tests", first: null, strict: false };
@@ -391,7 +395,7 @@ function reasonFor(v: Verdict, r: GreenReport): string {
       {
         const k = fresh(r).find((m) => m.result === "killed")!;
         const e = r.mutate!.engine;
-        return `${label} caught a mutant on a changed line (${k.at}, ${k.op}${e.name === "built-in" || k.filled ? "" : e.inferred ? `, from the ${e.name} report` : `, placed by ${e.name}`})`;
+        return `${label} caught a mutant on a changed line (${k.at}, ${k.op.trim()}${e.name === "built-in" || k.filled ? "" : e.inferred ? `, from the ${e.name} report` : `, placed by ${e.name}`})`;
       }
     default:
       break;
@@ -933,10 +937,10 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
       // tripwire stays silent through a full run of the check that passes; no engine's coverage stands in for that.
       const m = evidence.mutants;
       if (!m?.killed && !m?.reached && m?.sane !== false && evidence.reverse?.cls !== "assert") {
-        // shortcut: Python and Go lines take no tripwire yet, so a Python or Go change never gets H3; give them one when a Python or Go H3 case needs it (a Go tripwire also needs an import added to the file)
+        // shortcut: Python lines take no tripwire yet, so a Python change never gets H3; give them one when a Python H3 case needs it
         const wires = [...pool]
           .filter(([f]) => trippable(f))
-          .map(([file, { text }]) => ({ file, text, ...tripwireSpots(text, live.filter((l) => l.file === file).map((l) => l.line)) }));
+          .map(([file, { text }]) => ({ file, text, lang: langOf(file) ?? "js", ...tripwireSpots(text, live.filter((l) => l.file === file).map((l) => l.line), langOf(file) ?? "js") }));
         const tripped = wires.flatMap((w) => w.spots.map((s) => `${w.file}:${s.line}`));
         if (tripped.length < 3) {
           if (live.length >= 3) j.gaps.push(`only ${tripped.length} of the ${live.length} changed lines can take a tripwire, so green cannot show whether a test reaches them`);
@@ -949,8 +953,8 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
           fs.rmSync(`${marks}.d`, { recursive: true, force: true });
           // the control: a passing test of green's own beside the reached test file nearest the change, tripping the mark
           // "control" in the same run; a silent tripwire counts only once the channel is seen working
-          const ctl = nearest && adapter.id !== "pytest" ? adapter.canary(nearest, nonce, sb.root, trip(marks, "control")) : null;
-          const undo = j.swap(new Map([...wires.filter((w) => w.spots.length).map((w) => [w.file, Buffer.from(plant(w.text, w.file, w.spots, (id) => trip(marks, id)))] as const), ...(ctl ? [[ctl.file, Buffer.from(ctl.body)] as const] : [])]));
+          const ctl = nearest && adapter.id !== "pytest" ? adapter.canary(nearest, nonce, sb.root, trip(marks, "control", adapter.id === "go" ? "go" : "js")) : null;
+          const undo = j.swap(new Map([...wires.filter((w) => w.spots.length).map((w) => [w.file, Buffer.from(plant(w.text, w.file, w.spots, (id) => trip(marks, id, w.lang)))] as const), ...(ctl ? [[ctl.file, Buffer.from(ctl.body)] as const] : [])]));
           let r: Exec;
           try {
             r = await j.exec();
@@ -973,7 +977,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
             else {
               ui?.step("throw", `${plural(tripped.length, "throw")} on the silent lines`);
               const t3 = performance.now();
-              const undoThrow = j.swap(new Map(wires.filter((w) => w.spots.length).map((w) => [w.file, Buffer.from(plant(w.text, w.file, w.spots, throwAt))] as const)));
+              const undoThrow = j.swap(new Map(wires.filter((w) => w.spots.length).map((w) => [w.file, Buffer.from(plant(w.text, w.file, w.spots, (id) => throwAt(id, w.lang)))] as const)));
               let r2: Exec;
               try {
                 r2 = await j.exec();

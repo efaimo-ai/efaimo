@@ -296,6 +296,27 @@ describe("green change classification", () => {
     expect(["src/a.ts", "lib/b.py", "types.d.ts", "README.md", "calc.go"].map(kindOf)).toEqual(["source", "source", "other", "other", "source"]);
     expect(["vitest.workspace.ts", "apps/a/vite.config.ts", "jest.config.js", "package.json"].map(isHarness)).toEqual([true, true, true, false]);
   });
+
+  it("says a shallow clone needs its history, and the first commit needs --base, apart", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "green-shallow-"));
+    const g = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...a], { cwd, stdio: "pipe" });
+    try {
+      const src = path.join(dir, "src");
+      fs.mkdirSync(src);
+      g(src, "init", "-q");
+      fs.writeFileSync(path.join(src, "a.txt"), "1\n");
+      g(src, "add", "-A");
+      g(src, "commit", "-qm", "one");
+      expect(() => resolveChange(src, {})).toThrow(/is the repository's first, so there is no earlier commit .*; pass --base$/);
+      fs.writeFileSync(path.join(src, "a.txt"), "2\n");
+      g(src, "commit", "-qam", "two");
+      // actions/checkout's default: one commit, its parent left out
+      g(dir, "clone", "-q", "--depth", "1", "file://" + src.replace(/\\/g, "/"), "shallow");
+      expect(() => resolveChange(path.join(dir, "shallow"), {})).toThrow(/shallow clone.*fetch-depth: 0.*or pass --base$/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("green mutation", () => {
@@ -642,6 +663,52 @@ describe("green tripwires", () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  const goAt = (text: string) => tripwireSpots(text, Array.from({ length: text.split("\n").length - 1 }, (_, i) => i + 1), "go").spots.map((s) => s.line);
+
+  it("go only where a Go statement can start: inside a function's block, after a statement ended", () => {
+    expect(["calc.go", "cmd/x/main.go"].filter(trippable)).toHaveLength(2);
+    expect(["calc_test.go", "a.go.txt"].filter(trippable)).toEqual([]);
+    expect(goAt('package calc\n\nfunc Label(n int) string {\n\tif n == 0 {\n\t\treturn "zero"\n\t}\n\treturn "some"\n}\n')).toEqual([4, 5, 7]);
+    // a struct type and a literal at the top level, a map literal, a range over a slice literal, a switch's case
+    // lines, an if with an init statement
+    expect(
+      goAt(
+        'package calc\n\ntype T struct {\n\tA int\n}\n\nvar x = T{\n\tA: 1,\n}\n\nfunc f(x interface{}) int {\n\tm := map[string]int{\n\t\t"a": 1,\n\t}\n\tfor _, v := range []int{\n\t\t1,\n\t} {\n\t\t_ = v\n\t}\n\tswitch n := len(m); n {\n\tcase 1:\n\t\treturn 1\n\tdefault:\n\t}\n\tif v, ok := m["a"]; ok {\n\t\treturn v\n\t}\n\treturn 0\n}\n',
+      ),
+    ).toEqual([12, 15, 18, 20, 22, 25, 26, 28]);
+    // a func literal's body, a line continued after an operator, a raw string's lines, a literal of func values,
+    // a line after x++, a goroutine's body
+    expect(goAt("package calc\n\nfunc g(xs []int) {\n\tsort(xs, func(i, j int) bool {\n\t\treturn xs[i] <\n\t\t\txs[j]\n\t})\n\ts := `a\n{\nb`\n\t_ = s\n\tfs := []func(){\n\t\tnil,\n\t}\n\t_ = fs\n\ti++\n\tgo func() {\n\t\ti--\n\t}()\n}\n")).toEqual([4, 5, 8, 11, 12, 15, 16, 17, 18]);
+    // no package clause, or brackets that do not balance: none in that file
+    expect(goAt("func f() {\n\tx := 1\n}\n")).toEqual([]);
+    expect(goAt("package a\n\nfunc f() {\n\tx := (1\n\ty := 2\n}\n")).toEqual([]);
+  });
+
+  it.skipIf(spawnSync("go", ["version"], { windowsHide: true }).status !== 0)("record each Go line a test binary runs, with the import on the package line, and panic on it", { timeout: 120_000 }, () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "green-tripwire-go-")));
+    try {
+      const marks = path.join(dir, "marks.txt");
+      const src = 'package main\n\nimport "fmt"\n\nfunc label(n int) string {\n\tif n == 0 {\n\t\treturn "zero"\n\t}\n\tif n > 9 {\n\t\treturn "many"\n\t}\n\treturn "some"\n}\n\nfunc main() {\n\tfmt.Println(label(20))\n}\n';
+      const spots = tripwireSpots(src, [6, 7, 9, 10, 12], "go").spots;
+      const planted = plant(src, "cmd/label/main.go", spots, (id) => trip(marks, id, "go"));
+      expect(planted.split("\n")).toHaveLength(src.split("\n").length);
+      expect(planted.split("\n")[0]).toBe('package main; import efaimoGreenOS "os"');
+      fs.writeFileSync(path.join(dir, "go.mod"), "module example.com/t\n\ngo 1.22\n");
+      fs.writeFileSync(path.join(dir, "main.go"), planted);
+      const env = { ...process.env, GOTOOLCHAIN: "local" };
+      expect(execFileSync("go", ["run", "."], { cwd: dir, env, encoding: "utf8" }).trim()).toBe("many");
+      expect([...readMarks(marks)].sort()).toEqual(["cmd/label/main.go:10", "cmd/label/main.go:6", "cmd/label/main.go:9"]);
+      // the same spots panicking, naming the first line that ran; panic needs no import, so none is added
+      const boom = plant(src, "cmd/label/main.go", spots, (id) => throwAt(id, "go"));
+      expect(boom.split("\n")[0]).toBe("package main");
+      fs.writeFileSync(path.join(dir, "main.go"), boom);
+      const r = spawnSync("go", ["run", "."], { cwd: dir, env, encoding: "utf8" });
+      expect([r.status === 0, r.stderr.includes("green tripwire [cmd/label/main.go:6]")]).toEqual([false, true]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("green sandbox", () => {
@@ -767,6 +834,15 @@ describe("green plumbing", () => {
     out = "";
     new PrettyUi((s) => (out += s), 80, false).header(report as unknown as GreenReport);
     expect(out.split("\n")[1]).toBe("change  2895dc4..34fb10b · 3 test files, 44 source files, 1 config file changed");
+  });
+
+  it("says why green could not judge once, not again as a gap line", () => {
+    let out = "";
+    const why = "vitest is not installed for the repository root; install the dependencies first";
+    const report = { verdict: { status: "unjudged", code: null, rule: null, reason: why }, gaps: [why, "another gap"], replay: "fe9ce5aa", ms: 4500 };
+    new PrettyUi((s) => (out += s), 80, false).verdict(report as unknown as GreenReport);
+    expect(out.split("dependencies first")).toHaveLength(2);
+    expect(out).toContain("another gap");
   });
 
   it("wraps on word boundaries", () => {

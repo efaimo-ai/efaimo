@@ -33,6 +33,24 @@ describe.skipIf(!built)("cli e2e (built dist)", () => {
     expect(r.out.trim()).toBe(pkg.version);
   });
 
+  it("green: an error read from a pipe carries no escape codes, and the help fits 80 columns", () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "efaimo-notgit-")));
+    try {
+      // no --no-color: picocolors alone colours every Windows console, a redirected stderr included
+      const env = { ...process.env, FORCE_COLOR: undefined, NO_COLOR: undefined };
+      const r = spawnSync(process.execPath, [CLI, "green", dir], { encoding: "utf8", env });
+      expect([r.status, r.stderr.trim()]).toEqual([2, `error: ${dir} is not inside a git repository; green judges a change, so it needs one`]);
+      const help = spawnSync(process.execPath, [CLI, "green", "--help"], { encoding: "utf8", env }).stdout;
+      expect(help).toContain("Runners green reads: vitest, jest, node --test, pytest and go test.");
+      // denominator: the epilogue is there, and none of its lines is wider than a piped help's 80 columns
+      const epilogue = help.slice(help.indexOf("Runners green reads")).split("\n");
+      expect(epilogue.length).toBeGreaterThanOrEqual(10);
+      expect(epilogue.filter((l) => [...l].length > 80)).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("rejects a non-numeric --timeout with a clear error (exit 2)", () => {
     const r = run(["check", "--mcp", "node whatever.js", "--timeout", "30s"]);
     expect(r.code).toBe(2);

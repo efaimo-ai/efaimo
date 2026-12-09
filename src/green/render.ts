@@ -125,7 +125,8 @@ export class PrettyUi implements GreenUi {
       notes.push(...r.run.tail.split("\n").slice(-3));
     }
     for (const d of detail) this.write(lead + d + "\n");
-    for (const n of [...notes, ...r.gaps.slice(0, 3)]) for (const l of wrap(n, width)) this.write(lead + this.dim(l) + "\n");
+    // a gap that is the reason itself (green could not judge) is said once
+    for (const n of [...notes, ...r.gaps.filter((g) => g !== v.reason).slice(0, 3)]) for (const l of wrap(n, width)) this.write(lead + this.dim(l) + "\n");
     const judged = v.status === "solid" || v.status === "hollow" || v.status === "unproven";
     const leadText = judged ? `${v.status === "solid" ? 1 : 0} of 1 greens bear load` : tag;
     const tail = [judged ? tag : "", `replay ${r.replay.slice(0, 6)}`, secs(r.ms)].filter(Boolean).join(" · ");
