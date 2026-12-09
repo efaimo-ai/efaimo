@@ -41,12 +41,12 @@ All notable changes to efaimo are documented here. Format follows
   gap line says to judge it again where CI builds it. When `go list` gives
   no answer here, a gap line says green could not tell. Only those eight
   ports are asked: a file that only another port builds (`_plan9.go`) reads
-  as built nowhere, as does a `//go:build ignore` generator, so a changed test
-  file there counts as never run (H1) and a changed source file takes mutants
-  but no tripwire, so it cannot make the change H3; a gap line names it. This
-  machine's own port is not asked
-  with cgo flipped, so a changed `//go:build windows && !cgo` file on Windows
-  with cgo on still takes mutants. Of a Makefile's `test` target green reads
+  as built nowhere, as does a `//go:build ignore` generator. A changed test
+  file there counts as never run (H1); a changed source file there takes no
+  mutant and no tripwire and counts toward no verdict, and a gap line names
+  it. This machine's own port is not asked with cgo flipped, so a changed
+  `//go:build windows && !cgo` file on Windows with cgo on still takes
+  mutants. Of a Makefile's `test` target green reads
   the recipe and the Makefile's simple variables, not its prerequisites
   (`test: build`); a recipe that needs a make function such as `$(shell ...)`
   is left for the CI step, then `go test ./...`.

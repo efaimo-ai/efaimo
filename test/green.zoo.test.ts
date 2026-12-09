@@ -807,16 +807,18 @@ describe.skipIf(!hasGo)("green zoo: go test", () => {
     expect(r.verdict.reason).toBe("no test was seen running the changed lines calc/label.go:5-6,8-9,11: none of the 5 tripwires green put on them went off in a full run of go test ./..., and go test ./... still passed with each of those lines throwing");
   });
 
-  it("a Go file no first-class port builds (a go:build ignore generator, a _plan9.go file) takes no tripwire, so it is not H3", TG, async () => {
+  it("a Go file no first-class port builds (a go:build ignore generator, a _plan9.go file) takes no tripwire and no mutant, so it is neither H3 nor H4", TG, async () => {
     const z = zoo(calc, { vitest: false });
     z.commit({
       "calc/gen.go": '//go:build ignore\n\npackage main\n\nimport "fmt"\n\nfunc main() {\n\tn := 2\n\tif n > 1 {\n\t\tn = 1\n\t}\n\tfmt.Println(n)\n}\n',
       "calc/label_plan9.go": 'package calc\n\nfunc Label(n int) string {\n\tif n == 0 {\n\t\treturn "zero"\n\t}\n\treturn "some"\n}\n',
+      // a test that passes on the base too: with mutants on the two files, every one would survive and the change be H4
+      "calc/calc_test.go": calc["calc/calc_test.go"] + '\nfunc TestDoubleZero(t *testing.T) {\n\tif Double(0) != 0 {\n\t\tt.Fatal("Double(0) != 0")\n\t}\n}\n',
     });
     const r = await judge(z.dir);
     expect([r.verdict.status, r.verdict.code, exitCode(r.verdict)], r.verdict.reason).toEqual(["unproven", "G2", 0]);
-    expect(r.reach).toBeNull();
-    expect(r.gaps).toContain("2 changed Go files are built for none of Go's first-class ports (calc/gen.go, calc/label_plan9.go), so no tripwire went on them");
+    expect([r.reverse?.cls, r.mutate, r.reach]).toEqual(["pass", null, null]);
+    expect(r.gaps).toContain("2 changed Go files are built for none of Go's first-class ports (calc/gen.go, calc/label_plan9.go), so green left them out of the verdict");
   });
 
   it("a test that runs another package with go run sees that package's mutants and tripwires: go test reruns it, never replays its cached pass", TG, async () => {

@@ -584,9 +584,13 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     const goFiles = adapter.id === "go" ? [...tests, ...sources].filter((f) => f.endsWith(".go")) : [];
     const unbuilt = goFiles.length ? goUnbuilt(j.cwd, sb.root, step.args, goFiles, sb.envAt(check.runnerDir)) : { here: "", files: [], nowhere: [] };
     const off = new Set(unbuilt.files);
-    // a source file no first-class port builds (a `//go:build ignore` generator, `_plan9.go`) takes no tripwire: no test
-    // here can reach it, so its silence says nothing about the tests, and it cannot make the change H3
+    // a source file no first-class port builds (a `//go:build ignore` generator, `_plan9.go`) takes no tripwire and no
+    // mutant: no test on those ports can reach it, so it can make the change neither H3 nor H4
     const nowhere = new Set(unbuilt.nowhere.filter((f) => !f.endsWith("_test.go")));
+    if (nowhere.size) {
+      const it = nowhere.size === 1 ? "it" : "them";
+      j.gaps.push(`${plural(nowhere.size, "changed Go file")} ${nowhere.size === 1 ? "is" : "are"} built for none of Go's first-class ports (${[...nowhere].slice(0, 3).join(", ")}), so green left ${it} out of the verdict`);
+    }
     if (unbuilt.here === null) j.gaps.push("go list gave no answer for the changed Go files' packages, so green could not tell whether this machine's build leaves one out");
     if (off.size) {
       const it = off.size === 1 ? "it" : "them";
@@ -715,7 +719,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
 
     // ---- mutation: mutants on changed lines, from a report made elsewhere, StrykerJS run here, or green's own mutator.
     // An engine only proposes: a result counts once green has run that mutant alone with the check (V3 3-2).
-    const srcFiles = change.files.filter((f) => f.kind === "source" && f.status !== "D" && !off.has(f.path));
+    const srcFiles = change.files.filter((f) => f.kind === "source" && f.status !== "D" && !off.has(f.path) && !nowhere.has(f.path));
     if (srcFiles.length && j.left() > 5000) {
       const read = (p: string) => j.read(p)?.toString("utf8") ?? null;
       const { added, removed } = changedLines(change, o.head, srcFiles, read);
@@ -944,11 +948,9 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
       if (!m?.killed && !m?.reached && m?.sane !== false && evidence.reverse?.cls !== "assert") {
         // shortcut: Python lines take no tripwire yet, so a Python change never gets H3; give them one when a Python H3 case needs it
         const wires = [...pool]
-          .filter(([f]) => trippable(f) && !nowhere.has(f))
+          .filter(([f]) => trippable(f))
           .map(([file, { text }]) => ({ file, text, lang: langOf(file) ?? "js", ...tripwireSpots(text, live.filter((l) => l.file === file).map((l) => l.line), langOf(file) ?? "js") }));
         const tripped = wires.flatMap((w) => w.spots.map((s) => `${w.file}:${s.line}`));
-        const nowhereHere = [...pool.keys()].filter((f) => nowhere.has(f));
-        if (nowhereHere.length) j.gaps.push(`${plural(nowhereHere.length, "changed Go file")} ${nowhereHere.length === 1 ? "is" : "are"} built for none of Go's first-class ports (${nowhereHere.slice(0, 3).join(", ")}), so no tripwire went on ${nowhereHere.length === 1 ? "it" : "them"}`);
         if (tripped.length < 3) {
           if (live.length >= 3) j.gaps.push(`only ${tripped.length} of the ${live.length} changed lines can take a tripwire, so green cannot show whether a test reaches them`);
         } else if (j.left() < 3000) j.gaps.push("the budget ran out before the tripwire run, so whether a test reaches the changed lines is unknown");
