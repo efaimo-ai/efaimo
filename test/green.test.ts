@@ -333,6 +333,12 @@ describe("green check resolution", () => {
     expect(goBuildable("ic.go", '//go:build integration && !cgo\n\npackage calc\n\nimport "C"\n', [], 27)).toBeNull();
     expect(goBuildable("ic.go", '//go:build !cgo\n\npackage calc\n\nimport (\n\t"C"\n\t"fmt"\n)\n', [], 27)).toBeNull();
     expect(goBuildable("ic.go", '//go:build integration\n\npackage calc\n\nimport "C"\n', [], 27)).toEqual(on("integration"));
+    // the rarer forms: a comment after it, a one-line group, a preamble whose C code starts a line with const
+    expect(goBuildable("ic.go", '//go:build integration && !cgo\n\npackage calc\n\nimport "C" // cgo\n', [], 27)).toBeNull();
+    expect(goBuildable("ic.go", '//go:build integration && !cgo\n\npackage calc\n\nimport ("C"; "fmt")\n', [], 27)).toBeNull();
+    expect(goBuildable("ic.go", '//go:build integration && !cgo\n\npackage calc\n\n/*\nconst int n = 1;\n*/\nimport "C"\n', [], 27)).toBeNull();
+    // and a "C" that is no import: in a comment, in a string after the imports
+    expect(goBuildable("rs.go", '//go:build integration && !cgo\n\npackage calc\n\n// import "C"\nimport "fmt"\n\nvar s = `\n"C"\n`\n', [], 27)).toEqual(on("integration"));
     // && binds before ||, and of the tag sets that build a file the one fewest away from the check's
     expect(can("x.go", "//go:build plan9 && e2e || windows")).toEqual(on());
     expect(can("x.go", "//go:build a || b")).toEqual(on("a"));
@@ -840,6 +846,8 @@ describe("green sandbox", () => {
         const proxies = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"].map((k) => getEnv(env, k));
         expect(proxies).toEqual(network ? [undefined, undefined, undefined] : Array(3).fill("http://127.0.0.1:9"));
         expect(getEnv(env, "NODE_USE_ENV_PROXY")).toBe(network ? undefined : "1");
+        // a node started here prints what it prints outside: Node 22 warned about NODE_USE_ENV_PROXY on every start
+        expect(spawnSync(process.execPath, ["-e", ""], { env, encoding: "utf8", windowsHide: true }).stderr).toBe("");
         // tools found through HOME keep their real folders: corepack's, npm's and Go's caches stay outside green's folder
         for (const k of ["COREPACK_HOME", "npm_config_cache", "GOPATH", "GOMODCACHE", "GOCACHE"]) expect(path.relative(own, getEnv(env, k)!).startsWith(".."), k).toBe(true);
       } finally {

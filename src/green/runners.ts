@@ -557,8 +557,10 @@ export function goBuildable(name: string, src: string, set: string[], release: n
   const parts = name.replace(/\..*$/, "").split("_").slice(1);
   if (parts.at(-1) === "test") parts.pop();
   const [a, b] = [parts.at(-2) ?? "", parts.at(-1) ?? ""];
-  // a file that imports "C" (alone or in an import group) is built only with cgo on
-  const cgoFile = /^\s*(?:import\s+)?"C"\s*$/m.test(src.slice(Math.max(p, 0)));
+  // a file that imports "C" is built only with cgo on: read the imports alone, with comments out (a cgo preamble is one),
+  // up to the first declaration, so a "C" in a string further down is not an import
+  const imports = src.slice(Math.max(p, 0)).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "").split(/^(?:func|type|var|const)\b/m)[0]!;
+  const cgoFile = /(?:^|[\s(;])"C"(?=[\s;)]|$)/.test(imports);
   let best: { on: string[]; off: string[] } | null = null;
   for (const port of GO_PLATFORMS) {
     const [goos, goarch] = port.split("/") as [string, string];

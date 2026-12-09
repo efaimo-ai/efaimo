@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://efaimo.com",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "efaimo",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"

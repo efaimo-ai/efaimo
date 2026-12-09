@@ -38,9 +38,10 @@
 // usage:
 //   node scripts/preflight.mjs          run the whole CI gate
 //   node scripts/preflight.mjs --fast   skip the network smoke test, and SAY SO
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, mkdtempSync, symlinkSync, unlinkSync, rmdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 
@@ -129,6 +130,24 @@ console.log(`  node   here ${process.version}, CI matrix ${JSON.stringify(nodes)
 console.log(`  pnpm   here ${localPnpm ?? "?"}, CI pins ${pnpmPin || "?"}${pnpmPin && localPnpm && pnpmPin !== localPnpm ? "   MISMATCH" : ""}`);
 console.log("");
 
+// CI checks the repository out into a folder named after it, and the dogfood step holds SKILL.md's name to its
+// folder (S101). A checkout under another name (a worktree) runs the steps through a link that has that name, so
+// a red here is one CI would give too.
+const NAME = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).name;
+let CWD = ROOT;
+if (basename(ROOT) !== NAME) {
+  const holder = mkdtempSync(join(tmpdir(), "efaimo-preflight-"));
+  CWD = join(holder, NAME);
+  symlinkSync(ROOT, CWD, "junction");
+  // the link alone goes, never what it points at
+  process.on("exit", () => {
+    unlinkSync(CWD);
+    rmdirSync(holder);
+  });
+  console.log(`  folder ${basename(ROOT)} is not "${NAME}", the name CI checks out into; the steps run through ${CWD}`);
+  console.log("");
+}
+
 let skippedForSpeed = 0;
 let conditional = 0;
 let failed = null;
@@ -157,8 +176,8 @@ for (const step of plan) {
   // worse than one that misses something, because it teaches you to ignore it.
   const r =
     step.shell === "bash"
-      ? spawnSync("bash", ["-c", step.body], { cwd: ROOT, stdio: "pipe", encoding: "utf8" })
-      : spawnSync(step.body, { cwd: ROOT, shell: true, stdio: "pipe", encoding: "utf8" });
+      ? spawnSync("bash", ["-c", step.body], { cwd: CWD, stdio: "pipe", encoding: "utf8" })
+      : spawnSync(step.body, { cwd: CWD, shell: true, stdio: "pipe", encoding: "utf8" });
   if (r.status === 0) {
     console.log("ok");
   } else {

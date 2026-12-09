@@ -944,6 +944,17 @@ describe.skipIf(!hasGo)("green zoo: go test", () => {
     }
   });
 
+  it("the same in a module with no test this machine builds: G2, and the gap and the reason say no test ran", TG, async () => {
+    const label = 'package calc\n\nfunc Label(n int) string {\n\tif n == 0 {\n\t\treturn "zero"\n\t}\n\treturn "some"\n}\n';
+    const ezl = zoo({ "go.mod": MOD, "calc/calc.go": calc["calc/calc.go"] }, { vitest: false });
+    ezl.commit({ "calc/label.go": label, [`calc/label_${away}_test.go`]: goTest("calc", "TestLabel", '\tif Label(0) != "zero" {\n\t\tt.Fatal(Label(0))\n\t}\n') });
+    const r = await judge(ezl.dir);
+    expect([r.verdict.status, r.verdict.code, exitCode(r.verdict)], r.verdict.reason).toEqual(["unproven", "G2", 0]);
+    expect(r.gaps).toContain(unbuiltGap(`calc/label_${away}_test.go`));
+    expect(r.gaps.filter((g) => g.startsWith("the clean tree failed"))).toEqual([]);
+    expect(r.verdict.reason).not.toMatch(/survived/);
+  });
+
   it("go list asks with the check's build tags: a tagged test this machine leaves out by its OS and CI builds is not missing", TG, async () => {
     const z = zoo({ ...calc, Makefile: "test:\n\tgo test -tags integration ./...\n" }, { vitest: false });
     z.commit({ [`calc/integ_${away}_test.go`]: "//go:build integration\n\n" + goTest("calc", "TestInteg", '\tif Double(3) != 6 {\n\t\tt.Fatal("Double(3)")\n\t}\n') });

@@ -4,6 +4,34 @@ All notable changes to efaimo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.8.1] - 2026-12-09
+
+### Fixed
+
+- `efaimo green` no longer changes what Node prints. With the network off
+  it sets `NODE_USE_ENV_PROXY`, and Node 22 answers that variable with a
+  warning on stderr at every start, so a test comparing a child process's
+  stderr passed in CI and failed under green. 0.8.0's own signed release
+  verdict came out red that way. `NODE_OPTIONS` now carries
+  `--disable-warning=UNDICI-EHPA`, which silences that one warning and
+  nothing else; Node 24 and later print none.
+- A Go change whose only test this machine does not build, in a module with
+  no other test it builds, says so: the gap reads "the clean tree ran no
+  tests" where 0.8.0 said it failed, and the reason no longer counts
+  mutants that ran no test as survivors. The verdict (G2, exit 0) is the
+  same.
+- A Go file imports "C" in the rarer forms too: with a comment after it,
+  in a one-line group, or after a cgo preamble that starts a line with
+  `const`. A `"C"` in a comment or in a string after the imports is no
+  longer read as one.
+- The release workflow that signs the green verdict installs the same Go as
+  CI, so the green zoo's go test cases run there under the Go they are
+  tested with.
+- `pnpm preflight` in a checkout whose folder is not named `efaimo` (a
+  worktree) runs CI's steps through a link with that name. The dogfood
+  step holds SKILL.md's name to its folder, and failed there with a
+  message that CI would fail the same way.
+
 ## [0.8.0] - 2026-12-09
 
 ### Added
@@ -933,6 +961,7 @@ First release.
   Documented rule set (`docs/RULES.md`), token methodology (`docs/METHODOLOGY.md`),
   and integration guide (`docs/INTEGRATIONS.md`).
 
+[0.8.1]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.8.1
 [0.8.0]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.8.0
 [0.7.1]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.7.1
 [0.7.0]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.7.0

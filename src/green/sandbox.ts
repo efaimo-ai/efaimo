@@ -204,6 +204,9 @@ function isolatedEnv(dir: string, network: boolean): NodeJS.ProcessEnv {
     for (const k of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]) set(k, "http://127.0.0.1:9");
     for (const k of ["NO_PROXY", "no_proxy"]) set(k, "localhost,127.0.0.1,::1");
     set("NODE_USE_ENV_PROXY", "1");
+    // Node 22 warns about that variable on stderr at every start, which turned a check comparing stderr red under green
+    // alone (0.8.0's own release verdict); this silences that one warning, and later Node releases print none
+    set("NODE_OPTIONS", [getEnv(env, "NODE_OPTIONS"), "--disable-warning=UNDICI-EHPA"].filter(Boolean).join(" "));
   }
   return env;
 }

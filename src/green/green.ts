@@ -410,7 +410,9 @@ function reasonFor(v: Verdict, r: GreenReport): string {
     : r.reverse?.cls === "load"
       ? "the change's tests do not load on the base, and no mutant on its changed lines was caught"
       : fresh(r).some((m) => m.result !== undefined)
-        ? `${plural(fresh(r).filter((m) => m.result === "survived").length, "mutant")} on changed lines survived, none was caught`
+        ? fresh(r).every((m) => m.result === undefined || m.result === "no_tests")
+          ? `no test ran against the ${plural(fresh(r).filter((m) => m.result === "no_tests").length, "mutant")} on changed lines`
+          : `${plural(fresh(r).filter((m) => m.result === "survived").length, "mutant")} on changed lines survived, none was caught`
         : r.mutate && r.mutate.ran.length
           ? `none of the ${plural(r.mutate.ran.length, "mutant")} ${r.mutate.engine.inferred ? `the ${r.mutate.engine.name} report proposed` : `${r.mutate.engine.name} placed`} ran alone here, and only those count`
         : "nothing has made it fail on purpose yet";
@@ -931,8 +933,9 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
         }
         // the clean tree has to pass again, or a "kill" above was the check being flaky
         const clean = runs ? await j.exec(target) : null;
-        const sane = !!clean && classify(clean.rep, clean).cls === "pass";
-        if (clean && !sane) j.gaps.push("the clean tree failed after the mutants ran, so the mutation result is not used");
+        const cleanCls = clean ? classify(clean.rep, clean).cls : null;
+        const sane = cleanCls === "pass";
+        if (clean && !sane) j.gaps.push(`the clean tree ${cleanCls === "no_tests" ? "ran no tests" : "failed"} after the mutants ran, so the mutation result is not used`);
         // what green ran here goes into the cache before any row takes a result from it
         if (sane) writeMutantMemo(change.root, placed.cands.filter((c) => c.row.result !== undefined).map((c) => [keyOf(c), { result: c.row.result!, by: c.row.by }]));
         let cacheHits = 0;
