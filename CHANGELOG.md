@@ -40,20 +40,26 @@ All notable changes to efaimo are documented here. Format follows
   toward no verdict: its tests are not missing, it takes no mutant, and a
   gap line says to judge it again where CI builds it. When `go list` gives
   no answer here, a gap line says green could not tell. Only those eight
-  ports are asked: a file that only another port builds (`_plan9.go`) reads
-  as built nowhere, as does a `//go:build ignore` generator. A changed test
-  file there counts as never run (H1); a changed source file there takes no
-  mutant and no tripwire and counts toward no verdict, and a gap line names
-  it, so a generator that a test runs with `go run gen.go` stays unproven
-  even when a test would catch its mutants. A file a port builds once the
-  tags its constraint names are on (`//go:build integration`) is not built
-  nowhere: the check never runs it, so a changed source file there takes
-  mutants and tripwires and can make the change H3 or H4, and a gap line
-  names the tags the check does not set. This machine's own port is not
-  asked with cgo flipped, so a changed `//go:build windows && !cgo` file on
-  Windows with cgo on still takes mutants. Of a Makefile's `test` target
-  green reads the recipe and the Makefile's simple variables, not its
-  prerequisites (`test: build`); a recipe that needs a make function such as
+  ports are asked. A file none of them builds with the check's tags is read
+  on each port with cgo on or off, `ignore` off and every other tag free:
+  its `//go:build` line (else its `// +build` lines) and its `_GOOS`,
+  `_GOARCH` or `_GOOS_GOARCH` name. A file no port builds that way
+  (`_plan9.go`, a `//go:build ignore` generator, `linux && windows`) reads
+  as built nowhere. A changed test file there counts as never run (H1); a
+  changed source file there takes no mutant and no tripwire and counts
+  toward no verdict, and a gap line names it, so a generator that a test
+  runs with `go run gen.go` stays unproven when only its mutants could
+  prove that test, though a changed test that fails on the base still
+  makes the change G3. Any other such file (`//go:build integration`,
+  `!integration` under `-tags integration`, `e2e && !(integration || slow)`,
+  `ignore || tools`) is one the check never runs: a changed source file
+  there takes mutants and tripwires and can make the change H3 or H4, and a
+  gap line names the tags to turn on that the check does not set and the
+  ones to turn off that it sets. A file that only this machine's port
+  builds, with cgo the other way, counts toward no verdict like the files
+  above. Of a Makefile's `test` target green reads the recipe and the
+  Makefile's simple variables, not its prerequisites (`test: build`); a
+  recipe that needs a make function such as
   `$(shell ...)` is left for the CI step, then `go test ./...`.
 - The sandbox points `GOPATH`, `GOMODCACHE` and `GOCACHE` at their real
   folders, so a Go check finds the modules it downloaded with the network
@@ -104,8 +110,9 @@ All notable changes to efaimo are documented here. Format follows
 ### Changed
 
 - Green Levels rule 7 (H3) takes Go source files that some first-class Go
-  port builds, with whatever build tags, beside JavaScript and TypeScript
-  modules, so the same Go change can get another verdict than under 0.7.1,
+  port builds, with cgo on or off and whatever build tags but `ignore`,
+  beside JavaScript and TypeScript modules, so the same Go change can get
+  another verdict than under 0.7.1,
   and the rule's id is now `h3-unreached@2`. `h3-unreached@1` was the same
   rule over JavaScript and TypeScript modules only.
 - The MCP Registry listing has a title, `efaimo`, and its description says

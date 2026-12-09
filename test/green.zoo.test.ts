@@ -818,7 +818,7 @@ describe.skipIf(!hasGo)("green zoo: go test", () => {
     const r = await judge(z.dir);
     expect([r.verdict.status, r.verdict.code, exitCode(r.verdict)], r.verdict.reason).toEqual(["unproven", "G2", 0]);
     expect([r.reverse?.cls, r.mutate, r.reach]).toEqual(["pass", null, null]);
-    expect(r.gaps).toContain("2 changed Go files are built for none of Go's first-class ports (calc/gen.go, calc/label_plan9.go), so green left them out of the verdict");
+    expect(r.gaps).toContain("2 changed Go files are built for none of Go's first-class ports with any build tags but ignore (calc/gen.go, calc/label_plan9.go), so green left them out of the verdict");
   });
 
   it("a Go file a port builds only with tags the check does not set stays in the verdict, and a gap names the tags", TG, async () => {
@@ -830,7 +830,18 @@ describe.skipIf(!hasGo)("green zoo: go test", () => {
     const r = await judge(z.dir);
     expect([r.verdict.status, r.verdict.code, r.verdict.rule, exitCode(r.verdict)], r.verdict.reason).toEqual(["hollow", "H3", "h3-unreached@2", 1]);
     expect(r.verdict.reason).toBe("no test was seen running the changed lines calc/store_integration.go:6-7,9: none of the 3 tripwires green put on them went off in a full run of go test ./..., and go test ./... still passed with each of those lines throwing");
-    expect(r.gaps).toContain("1 changed Go file needs build tags the check does not set (calc/store_integration.go: integration), so the check never builds it");
+    expect(r.gaps).toContain("1 changed Go file needs build tags the check sets otherwise (calc/store_integration.go: integration on), so the check never builds it");
+  });
+
+  it("a Go file a tag the check sets leaves out (!integration under -tags integration) stays in the verdict, and a gap names the tag to turn off", TG, async () => {
+    const z = zoo({ ...calc, Makefile: "test:\n\tgo test -tags integration ./...\n" }, { vitest: false });
+    z.commit({
+      "calc/store.go": '//go:build !integration\n\npackage calc\n\nfunc Label(n int) string {\n\tif n == 0 {\n\t\treturn "zero"\n\t}\n\treturn "some"\n}\n',
+      "calc/calc_test.go": calc["calc/calc_test.go"] + '\nfunc TestDoubleZero(t *testing.T) {\n\tif Double(0) != 0 {\n\t\tt.Fatal("Double(0) != 0")\n\t}\n}\n',
+    });
+    const r = await judge(z.dir);
+    expect([r.check?.label, r.verdict.status, r.verdict.code, r.verdict.rule, exitCode(r.verdict)], r.verdict.reason).toEqual(["make test", "hollow", "H3", "h3-unreached@2", 1]);
+    expect(r.gaps).toContain("1 changed Go file needs build tags the check sets otherwise (calc/store.go: integration off), so the check never builds it");
   });
 
   it("a test that runs another package with go run sees that package's mutants and tripwires: go test reruns it, never replays its cached pass", TG, async () => {

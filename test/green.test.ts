@@ -10,7 +10,7 @@ import { resolveCheck, splitScript, words } from "../src/green/check.js";
 import { blockAt, codeMask, diffLines, goZero, mutantsFor, mutateLine, onlyInert, sameCode } from "../src/green/mutate.js";
 import { filesDigest, lockPaths, mutantKey } from "../src/green/store.js";
 import { getEnv, runProc, setEnv } from "../src/green/proc.js";
-import { ADAPTERS, goUnbuilt, splitArgs } from "../src/green/runners.js";
+import { ADAPTERS, goBuildable, goUnbuilt, splitArgs } from "../src/green/runners.js";
 import { makeSandbox, onSignal } from "../src/green/sandbox.js";
 import { decide, exitCode, mutantEvidence, type Evidence } from "../src/green/verdict.js";
 import { PrettyUi, wrap } from "../src/green/render.js";
@@ -282,6 +282,63 @@ describe("green check resolution", () => {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), "green-golist-"));
     // a flag go does not know: go list stops before it lists anything, and where go is missing the spawn fails
     expect(goUnbuilt(d, d, [], ["calc/x_linux.go"], { ...process.env, GOFLAGS: "-efaimo-no-such-flag" })).toEqual({ here: null, files: [], nowhere: [], tags: [] });
+    fs.rmSync(d, { recursive: true, force: true });
+  });
+
+  it("reads a Go build constraint and file name on each first-class port with ignore off and the other tags free, and names the tags the check sets otherwise", () => {
+    const can = (name: string, constraint: string, set: string[] = []) => goBuildable(name, `${constraint}\n\npackage calc\n`, set, 27);
+    const on = (...t: string[]) => ({ on: t, off: [] });
+    const off = (...t: string[]) => ({ on: [], off: t });
+    // a tag the check sets that the file needs off, alone and in a negated group
+    expect(can("store.go", "//go:build !integration", ["integration"])).toEqual(off("integration"));
+    expect(can("store.go", "//go:build !(integration || e2e)", ["integration"])).toEqual(off("integration"));
+    // a tag to turn on beside tags to leave off, and the fewest changes from the check's tags
+    expect(can("store.go", "//go:build e2e && !(integration || slow)")).toEqual(on("e2e"));
+    expect(can("store_e2e.go", "//go:build e2e && !integration")).toEqual(on("e2e"));
+    expect(can("store.go", "//go:build e2e && !(integration || slow)", ["integration", "slow"])).toEqual({ on: ["e2e"], off: ["integration", "slow"] });
+    expect(can("store.go", "//go:build integration")).toEqual(on("integration"));
+    // ignore is off: what else the constraint allows decides
+    expect(can("tools.go", "//go:build ignore || tools")).toEqual(on("tools"));
+    expect(can("gen.go", "//go:build ignore")).toBeNull();
+    // no port: another port's name, a contradiction, the other compiler, a later Go release
+    expect(can("label_plan9.go", "")).toBeNull();
+    expect(can("x.go", "//go:build linux && windows")).toBeNull();
+    expect(can("x.go", "//go:build unix && windows")).toBeNull();
+    expect(can("x.go", "//go:build gccgo")).toBeNull();
+    expect(can("x.go", "//go:build go1.28")).toBeNull();
+    expect(can("x.go", "//go:build !go1.21")).toBeNull();
+    expect(can("x.go", "//go:build go1.21 && unix && gc")).toEqual(on());
+    // the name's _GOOS, _GOARCH and _GOOS_GOARCH before _test, and the constraint on top of it
+    expect(can("x_windows.go", "//go:build linux")).toBeNull();
+    expect(can("x_linux_386_test.go", "//go:build 386 && integration")).toEqual(on("integration"));
+    expect(can("x_linux_386_test.go", "//go:build amd64")).toBeNull();
+    expect(can("x_arm_test.go", "//go:build darwin")).toBeNull();
+    expect(can("x_darwin_386.go", "")).toBeNull();
+    expect(can("linux_test.go", "//go:build windows")).toEqual(on());
+    // cgo on or off, as a runner may have it
+    expect(can("x.go", "//go:build windows && amd64 && !cgo")).toEqual(on());
+    // the old form: lines AND, options OR, terms AND; a //go:build line wins over it
+    expect(can("x.go", "// +build !integration\n// +build linux,386 darwin", ["integration"])).toEqual(off("integration"));
+    expect(can("x.go", "// +build linux,windows")).toBeNull();
+    expect(can("x.go", "//go:build e2e\n// +build ignore")).toEqual(on("e2e"));
+    // go stops at a constraint it cannot parse
+    expect(can("x.go", "//go:build linux &&")).toBeNull();
+    expect(can("x.go", "//go:build (linux")).toBeNull();
+  });
+
+  it.skipIf(spawnSync("go", ["version"], { windowsHide: true }).status !== 0)("asks each Go file on its own whether a port builds it with other tags, and one this machine builds with cgo the other way is built elsewhere", { timeout: 120_000 }, () => {
+    const [goos, goarch] = spawnSync("go", ["env", "GOOS", "GOARCH"], { encoding: "utf8", windowsHide: true }).stdout.trim().split(/\s+/);
+    const d = goTree({
+      "calc/calc.go": "package calc\n",
+      "calc/doc_integration.go": "//go:build integration\n\npackage calc\n",
+      // turning on every tag the other files name at once would leave this out
+      "calc/store_e2e.go": "//go:build e2e && !integration\n\npackage calc\n",
+      "calc/gen.go": "//go:build ignore\n\npackage main\n",
+      "calc/here.go": `//go:build ${goos} && ${goarch} && !cgo\n\npackage calc\n`,
+    });
+    const files = ["calc/doc_integration.go", "calc/store_e2e.go", "calc/gen.go", "calc/here.go"];
+    const r = goUnbuilt(d, d, [], files, { ...process.env, CGO_ENABLED: "1" });
+    expect(r).toEqual({ here: `${goos}/${goarch}`, files: ["calc/here.go"], nowhere: ["calc/gen.go"], tags: [{ file: "calc/doc_integration.go", on: ["integration"], off: [] }, { file: "calc/store_e2e.go", on: ["e2e"], off: [] }] });
     fs.rmSync(d, { recursive: true, force: true });
   });
 });
