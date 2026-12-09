@@ -4,7 +4,7 @@ All notable changes to efaimo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/).
 
-## [0.8.0] - 2026-12-08
+## [0.8.0] - 2026-12-09
 
 ### Added
 
