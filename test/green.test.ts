@@ -845,8 +845,10 @@ describe("green sandbox", () => {
         for (const k of moved) expect(path.relative(own, fs.realpathSync(getEnv(env, k)!)).startsWith(".."), k).toBe(false);
         const proxies = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"].map((k) => getEnv(env, k));
         expect(proxies).toEqual(network ? [undefined, undefined, undefined] : Array(3).fill("http://127.0.0.1:9"));
-        expect(getEnv(env, "NODE_USE_ENV_PROXY")).toBe(network ? undefined : "1");
-        // a node started here prints what it prints outside: Node 22 warned about NODE_USE_ENV_PROXY on every start
+        // Node 22 warns about NODE_USE_ENV_PROXY on every start, so only a later node gets it
+        expect(getEnv(env, "NODE_USE_ENV_PROXY")).toBe(network || Number(process.versions.node.split(".")[0]) < 24 ? undefined : "1");
+        expect(getEnv(env, "NODE_OPTIONS")).toBe(process.env.NODE_OPTIONS);
+        // a node started here prints what it prints outside
         expect(spawnSync(process.execPath, ["-e", ""], { env, encoding: "utf8", windowsHide: true }).stderr).toBe("");
         // tools found through HOME keep their real folders: corepack's, npm's and Go's caches stay outside green's folder
         for (const k of ["COREPACK_HOME", "npm_config_cache", "GOPATH", "GOMODCACHE", "GOCACHE"]) expect(path.relative(own, getEnv(env, k)!).startsWith(".."), k).toBe(true);

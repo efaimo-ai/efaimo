@@ -9,12 +9,14 @@ All notable changes to efaimo are documented here. Format follows
 ### Fixed
 
 - `efaimo green` no longer changes what Node prints. With the network off
-  it sets `NODE_USE_ENV_PROXY`, and Node 22 answers that variable with a
-  warning on stderr at every start, so a test comparing a child process's
-  stderr passed in CI and failed under green. 0.8.0's own signed release
-  verdict came out red that way. `NODE_OPTIONS` now carries
-  `--disable-warning=UNDICI-EHPA`, which silences that one warning and
-  nothing else; Node 24 and later print none.
+  it set `NODE_USE_ENV_PROXY`, so that Node's own fetch would honor the
+  closed proxy, and Node 22 answers that variable with a warning on stderr
+  at every start: a test comparing a child process's stderr passed in CI
+  and failed under green. 0.8.0's own signed release verdict came out red
+  that way. green now sets it only where the node on the check's PATH
+  starts without a word with it (Node 24 and later), so under Node 22 the
+  built-in fetch is not held by the proxy, like any other client that
+  ignores the proxy variables.
 - A Go change whose only test this machine does not build, in a module with
   no other test it builds, says so: the gap reads "the clean tree ran no
   tests" where 0.8.0 said it failed, and the reason no longer counts

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -203,10 +204,19 @@ function isolatedEnv(dir: string, network: boolean): NodeJS.ProcessEnv {
     // most tools) cannot go out. Raw sockets and DNS are not blocked; this is not a firewall.
     for (const k of ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]) set(k, "http://127.0.0.1:9");
     for (const k of ["NO_PROXY", "no_proxy"]) set(k, "localhost,127.0.0.1,::1");
-    set("NODE_USE_ENV_PROXY", "1");
-    // Node 22 warns about that variable on stderr at every start, which turned a check comparing stderr red under green
-    // alone (0.8.0's own release verdict); this silences that one warning, and later Node releases print none
-    set("NODE_OPTIONS", [getEnv(env, "NODE_OPTIONS"), "--disable-warning=UNDICI-EHPA"].filter(Boolean).join(" "));
+    // Node 22 answers NODE_USE_ENV_PROXY with a warning on stderr at every start, which turned a check comparing stderr
+    // red under green alone (0.8.0's own release verdict), so it is set only where node starts silently with it
+    if (nodeQuietWithProxy(env)) set("NODE_USE_ENV_PROXY", "1");
   }
   return env;
+}
+
+let quietWithProxy: boolean | undefined;
+/** Whether the node on the check's PATH prints nothing with NODE_USE_ENV_PROXY on; asked once per process. */
+function nodeQuietWithProxy(env: NodeJS.ProcessEnv): boolean {
+  if (quietWithProxy === undefined) {
+    const r = spawnSync("node", ["-e", ""], { env: { ...env, NODE_USE_ENV_PROXY: "1" }, encoding: "utf8", windowsHide: true });
+    quietWithProxy = r.status === 0 && r.stderr === "";
+  }
+  return quietWithProxy;
 }
