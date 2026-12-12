@@ -4,6 +4,40 @@ All notable changes to efaimo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `efaimo green` judges a checkout that holds another git repository. An
+  untracked folder with its own `.git` (a second clone, an agent's worktree
+  under `.claude/worktrees/`) comes back from `git ls-files --others` as
+  one entry ending in `/`, and green copied it into the judged tree as a
+  file. Beside a changed test, source or config file that ended the run
+  with exit 2 (`EPERM: operation not permitted, copyfile` on Windows);
+  with nothing else changed, green answered `nothing to check`. The
+  folder is now in neither the judged tree nor the changed files, and a
+  gap line names it and says CI does not see it either. A checkout whose
+  only difference from its last commit is such a folder is judged as a
+  clean checkout is, by its commits, where 0.8.1 took the folder for an
+  uncommitted change.
+- A submodule is left out the same way. One whose checked-out commit
+  differs from the recorded one, or with an uncommitted edit inside,
+  ended in the same `copyfile` error, and a judged range that commits a
+  move of a submodule's pointer ended at the reverse step in
+  `Path is a directory: rm returned EISDIR`, with `--head` or without
+  (exit 2 each time). A submodule the change adds, moves or removes is
+  now in neither the judged tree nor the changed files, and its gap line
+  says CI has its files only when it checks out submodules. One limit
+  stays as it was: the judged tree never checks a submodule out, so a
+  test that reads a file inside one fails there and the verdict is `red`.
+- Those gap lines come first, so the three gaps the terminal and the
+  GitHub step summary show always include them.
+- The plugin's hooks compute the engine's tree id in such a checkout.
+  `git hash-object` refuses a folder, and with one in its list the hooks'
+  id stopped following what the files held: two different edits of one
+  file gave the same id, so the Stop hook could report a test run from
+  before an edit as a run of the tree after it.
+
 ## [0.8.1] - 2026-12-09
 
 ### Fixed

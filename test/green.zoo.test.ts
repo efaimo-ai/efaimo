@@ -478,7 +478,7 @@ describe("green zoo: node --test", () => {
     fs.mkdirSync(nested, { recursive: true });
     execFileSync("git", ["init", "-q"], { cwd: nested });
     fs.writeFileSync(path.join(nested, "notes.md"), "inside\n");
-    const gap = "git lists 1 path as a repository of its own (.claude/worktrees/agent-x/), so green left it out of the judged tree: this repository's git holds no file inside it, and CI has those files only for a submodule it checks out";
+    const gap = "1 untracked folder is a git repository of its own (.claude/worktrees/agent-x/), so green left it out of the judged tree: git holds nothing inside it for this repository, and CI does not see it either";
     const r = await judge(z.dir);
     expect([r.verdict.rule, r.change.tests, r.change.other]).toEqual(["g3-rev-assert@1", ["test/sum.test.mjs"], 0]);
     expect(r.gaps).toEqual([gap]);
@@ -501,7 +501,7 @@ describe("green zoo: node --test", () => {
     z.write({ "src/sum.mjs": "export const sum = (xs) => xs.reduce((a, b) => a + b, 0);\n", "test/sum.test.mjs": `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { sum } from "../src/sum.mjs";\ntest("sums", () => assert.equal(sum([2, 3]), 5));\n` });
     const r = await judge(z.dir);
     expect([r.verdict.rule, r.change.tests, r.change.other]).toEqual(["g3-rev-assert@1", ["test/sum.test.mjs"], 0]);
-    expect(r.gaps).toEqual(["git lists 1 path as a repository of its own (vendor/lib), so green left it out of the judged tree: this repository's git holds no file inside it, and CI has those files only for a submodule it checks out"]);
+    expect(r.gaps).toEqual(["1 changed path is a submodule (vendor/lib), so green left it out of the judged tree: this repository's git holds no file inside it, and CI has those files only when it checks out submodules"]);
   });
 
   it("a trailing comment edited on a tested line takes no mutant, so a test that reaches the line cannot make the change solid", T, async () => {
