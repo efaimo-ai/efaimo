@@ -478,7 +478,7 @@ describe("green zoo: node --test", () => {
     fs.mkdirSync(nested, { recursive: true });
     execFileSync("git", ["init", "-q"], { cwd: nested });
     fs.writeFileSync(path.join(nested, "notes.md"), "inside\n");
-    const gap = "1 untracked folder is a git repository of its own (.claude/worktrees/agent-x/), so green left it out of the judged tree: git holds nothing inside it for this repository, and CI does not see it either";
+    const gap = "git lists 1 path as a repository of its own (.claude/worktrees/agent-x/), so green left it out of the judged tree: this repository's git holds no file inside it, and CI has those files only for a submodule it checks out";
     const r = await judge(z.dir);
     expect([r.verdict.rule, r.change.tests, r.change.other]).toEqual(["g3-rev-assert@1", ["test/sum.test.mjs"], 0]);
     expect(r.gaps).toEqual([gap]);
@@ -487,6 +487,21 @@ describe("green zoo: node --test", () => {
     fs.rmSync(path.join(z.dir, ".claude"), { recursive: true, force: true });
     const gone = await judge(z.dir);
     expect([again.cache?.hit, again.gaps, gone.cache?.hit, gone.gaps]).toEqual([true, [gap], true, []]);
+  });
+
+  it("a submodule whose checked-out commit moved stays out of the judged tree the same way", T, async () => {
+    const z = zoo({ "package.json": PKG("node --test"), "src/sum.mjs": "export const sum = (xs) => xs.length;\n", "test/keep.test.mjs": `import test from "node:test";\ntest("keep", () => {});\n` }, { vitest: false });
+    const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=zoo", "-c", "user.email=zoo@example.invalid", "-c", "commit.gpgsign=false", ...a], { cwd, encoding: "utf8" });
+    // git refuses a submodule from a local path unless told otherwise, and is told for this one command
+    git(z.dir, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", zoo({ "f.txt": "1\n" }, { vitest: false }).dir, "vendor/lib");
+    z.commit({});
+    // git diff lists the submodule as a changed path with mode 160000, which 0.7.0 to 0.8.1 copied as a file too
+    fs.writeFileSync(path.join(z.dir, "vendor", "lib", "f.txt"), "2\n");
+    git(path.join(z.dir, "vendor", "lib"), "commit", "-qam", "two");
+    z.write({ "src/sum.mjs": "export const sum = (xs) => xs.reduce((a, b) => a + b, 0);\n", "test/sum.test.mjs": `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { sum } from "../src/sum.mjs";\ntest("sums", () => assert.equal(sum([2, 3]), 5));\n` });
+    const r = await judge(z.dir);
+    expect([r.verdict.rule, r.change.tests, r.change.other]).toEqual(["g3-rev-assert@1", ["test/sum.test.mjs"], 0]);
+    expect(r.gaps).toEqual(["git lists 1 path as a repository of its own (vendor/lib), so green left it out of the judged tree: this repository's git holds no file inside it, and CI has those files only for a submodule it checks out"]);
   });
 
   it("a trailing comment edited on a tested line takes no mutant, so a test that reaches the line cannot make the change solid", T, async () => {

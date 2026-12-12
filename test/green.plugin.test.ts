@@ -63,6 +63,33 @@ describe("the tree id and the store, shared by the engine and the hooks", () => 
     expect([lib.treeKey(dir), engineKey(dir)]).toEqual([dirty, dirty]);
   });
 
+  it("a submodule is in neither id and is no changed file, whether the change adds it, moves its commit or removes it", () => {
+    const dir = repo({ "a.txt": "1\n" });
+    const g = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...a], { cwd, encoding: "utf8" });
+    const sub = path.join(dir, "vendor", "lib");
+    const seen = () => {
+      const c = resolveChange(dir, { base: "HEAD" });
+      return { nested: c.nested, overlay: c.overlay, files: c.files.map((f) => f.path), hookHasEngineId: lib.treeKey(dir) === treeKey(c) };
+    };
+    // git refuses a submodule from a local path unless told otherwise, and is told for this one command
+    g(dir, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", repo({ "f.txt": "1\n" }), "vendor/lib");
+    expect(seen()).toEqual({ nested: ["vendor/lib"], overlay: { copy: [".gitmodules"], remove: [] }, files: [".gitmodules"], hookHasEngineId: true });
+    g(dir, "commit", "-qm", "add");
+    const clean = lib.treeKey(dir);
+
+    // its commit moved: left in, the folder is copied as a file (EPERM on Windows) and git hash-object fails on it
+    fs.writeFileSync(path.join(sub, "f.txt"), "2\n");
+    g(sub, "commit", "-qam", "two");
+    expect(seen()).toEqual({ nested: ["vendor/lib"], overlay: { copy: [], remove: [] }, files: [], hookHasEngineId: true });
+    expect(lib.treeKey(dir)).toBe(clean);
+    g(dir, "commit", "-qam", "move");
+    const range = resolveChange(dir, { base: "HEAD~1", head: "HEAD" });
+    expect([range.nested, range.files]).toEqual([["vendor/lib"], []]);
+
+    g(dir, "rm", "-qf", "vendor/lib");
+    expect(seen()).toEqual({ nested: ["vendor/lib"], overlay: { copy: [".gitmodules"], remove: [] }, files: [".gitmodules"], hookHasEngineId: true });
+  });
+
   it("both find the same store, under EFAIMO_GREEN_STORE and outside the checkout", () => {
     const dir = repo({ "a.txt": "1\n" });
     const s = storeDir(dir)!;

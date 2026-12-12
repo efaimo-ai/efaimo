@@ -41,8 +41,13 @@ export function treeKey(root) {
   if (head.status !== 0) return null;
   const copy = [];
   const remove = [];
-  for (const p of nul(git(root, ["diff", "--name-only", "--no-renames", "-z", "HEAD"]).stdout)) (fs.existsSync(path.join(root, p)) ? copy : remove).push(p);
-  // an untracked nested repository is one entry ending in /, which hash-object refuses, taking every blob id below with it
+  // a submodule (mode 160000 on either side) and an untracked nested repository (one entry ending in /) are folders,
+  // which hash-object refuses, taking every blob id below with it: both stay out, as in resolveChange
+  const raw = nul(git(root, ["diff", "--raw", "--no-renames", "-z", "HEAD"]).stdout);
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const [was, now] = raw[i].split(" ");
+    if (was !== ":160000" && now !== "160000") (fs.existsSync(path.join(root, raw[i + 1])) ? copy : remove).push(raw[i + 1]);
+  }
   copy.push(...nul(git(root, ["ls-files", "-z", "--others", "--exclude-standard"]).stdout).filter((p) => !p.endsWith("/")));
   let list = [];
   if (copy.length + remove.length) {

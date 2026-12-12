@@ -78,12 +78,27 @@ export interface Change {
   overlay: { copy: string[]; remove: string[] };
   files: ChangedFile[];
   /**
-   * Untracked folders that are git repositories of their own (an agent's worktree, a clone), each ending in /.
-   * git holds nothing inside them for this repository, so they are in neither the overlay nor the files.
+   * Paths git lists as repositories of their own: an untracked folder with its own .git (an agent's worktree, a clone;
+   * it ends in /) and a submodule the change adds, moves to another commit or removes. This repository's git holds no
+   * file inside them, so they are in neither the overlay nor the files.
    */
   nested: string[];
   /** how the base was chosen, printed so a surprising range explains itself */
   baseWhy: string;
+}
+
+/**
+ * `git diff --raw`: each changed path with its status letter, and whether either side is a submodule's commit (mode 160000).
+ * shortcut: a path that turned from a file into a submodule or back counts as the submodule, so the judged tree keeps the head commit's side of it; split the two sides when a change does that
+ */
+function rawDiff(root: string, range: string[]): { path: string; status: string; link: boolean }[] {
+  const parts = nul(git(root, ["diff", "--raw", "--no-renames", "-z", ...range]));
+  const out: { path: string; status: string; link: boolean }[] = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const [was, now, , , status] = parts[i]!.split(" ");
+    out.push({ path: parts[i + 1]!, status: status ?? "M", link: was === ":160000" || now === "160000" });
+  }
+  return out;
 }
 
 function defaultBranch(root: string): string | null {
@@ -100,14 +115,16 @@ export function resolveChange(cwd: string, opts: { base?: string; head?: string 
   const headCommit = tryGit(rootAbs, ["rev-parse", "-q", "--verify", (opts.head ?? "HEAD") + "^{commit}"]);
   if (!headCommit) throw new GreenError(opts.head ? `--head ${opts.head} is not a commit` : "this repository has no commits yet");
 
-  // git lists an untracked nested repository as one entry ending in /: a folder, not a file to copy, hash or classify
+  // git lists an untracked nested repository as one entry ending in /, and a submodule as a changed path with mode
+  // 160000: each a folder, not a file to copy, hash or classify
   const untracked = opts.head ? [] : nul(git(rootAbs, ["ls-files", "-z", "--others", "--exclude-standard"]));
-  const nested = untracked.filter((p) => p.endsWith("/"));
+  const nested = new Set(untracked.filter((p) => p.endsWith("/")));
   const loose = untracked.filter((p) => !p.endsWith("/"));
   const overlay = { copy: [] as string[], remove: [] as string[] };
   if (!opts.head) {
-    for (const p of nul(git(rootAbs, ["diff", "--name-only", "--no-renames", "-z", "HEAD"]))) {
-      (fs.existsSync(path.join(rootAbs, p)) ? overlay.copy : overlay.remove).push(p);
+    for (const d of rawDiff(rootAbs, ["HEAD"])) {
+      if (d.link) nested.add(d.path);
+      else (fs.existsSync(path.join(rootAbs, d.path)) ? overlay.copy : overlay.remove).push(d.path);
     }
     overlay.copy.push(...loose);
   }
@@ -149,18 +166,19 @@ export function resolveChange(cwd: string, opts: { base?: string; head?: string 
   const range = opts.head ? [base, headCommit] : [base];
   const files: ChangedFile[] = [];
   const seen = new Set<string>();
-  const parts = nul(git(rootAbs, ["diff", "--name-status", "--no-renames", "-z", ...range]));
-  for (let i = 0; i + 1 < parts.length; i += 2) {
-    const st = parts[i]![0] as "A" | "M" | "D" | "T";
-    const p = parts[i + 1]!;
-    seen.add(p);
-    files.push({ path: p, status: st === "A" || st === "D" ? st : "M", kind: kindOf(p) });
+  for (const d of rawDiff(rootAbs, range)) {
+    if (d.link) {
+      nested.add(d.path);
+      continue;
+    }
+    seen.add(d.path);
+    files.push({ path: d.path, status: d.status === "A" || d.status === "D" ? d.status : "M", kind: kindOf(d.path) });
   }
   for (const p of loose) {
     if (!seen.has(p)) files.push({ path: p, status: "A", kind: kindOf(p) });
   }
   files.sort((a, b) => (a.path < b.path ? -1 : 1));
-  return { root: rootAbs, base, headCommit, dirty, overlay, files, nested, baseWhy };
+  return { root: rootAbs, base, headCommit, dirty, overlay, files, nested: [...nested].sort(), baseWhy };
 }
 
 export const short = (sha: string) => sha.slice(0, 7);

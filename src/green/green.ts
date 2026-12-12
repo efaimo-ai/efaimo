@@ -424,11 +424,12 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
   const ui = o.ui;
   const given = o.mutationReport ? loadReport(o.mutationReport) : null;
   const change = resolveChange(o.cwd, { base: o.base, head: o.head });
-  // No tree id moves when such a folder comes or goes, so the line is said for this run's working tree and never cached.
-  // It joins the gaps last, once the reason is taken (an unjudged verdict's is its first gap) and cacheable() has read them.
+  // An untracked folder with its own .git, or a submodule. The working tree's id does not move when one comes or goes,
+  // so the line is said for this run's change and never cached. It joins the gaps last, once the reason is taken (an
+  // unjudged verdict's is its first gap) and cacheable() has read them.
   const them = change.nested.length === 1 ? "it" : "them";
   const nestedGap = change.nested.length
-    ? `${plural(change.nested.length, "untracked folder")} ${change.nested.length === 1 ? "is a git repository of its own" : "are git repositories of their own"} (${change.nested.slice(0, 3).join(", ")}), so green left ${them} out of the judged tree: git holds nothing inside ${them} for this repository, and CI does not see ${them} either`
+    ? `git lists ${plural(change.nested.length, "path")} as ${change.nested.length === 1 ? "a repository of its own" : "repositories of their own"} (${change.nested.slice(0, 3).join(", ")}), so green left ${them} out of the judged tree: this repository's git holds no file inside ${them}, and CI has those files only for a submodule it checks out`
     : null;
   const live = change.files.filter((f) => f.status !== "D");
   const of = (k: ChangedFile["kind"]) => live.filter((f) => f.kind === k).map((f) => f.path);
