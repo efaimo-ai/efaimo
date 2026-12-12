@@ -79,8 +79,9 @@ export interface Change {
   files: ChangedFile[];
   /**
    * Paths git lists as repositories of their own: an untracked folder with its own .git (an agent's worktree, a clone;
-   * it ends in /) and a submodule the change adds, moves to another commit or removes. This repository's git holds no
-   * file inside them, so they are in neither the overlay nor the files.
+   * it ends in /) and a submodule the change adds, moves to another commit or removes. This checkout tracks no file
+   * inside them, so they are in neither the overlay nor the files, and a file the last commit tracked under one is in
+   * overlay.remove whatever the folder holds.
    */
   nested: string[];
   /** how the base was chosen, printed so a surprising range explains itself */
@@ -91,12 +92,12 @@ export interface Change {
  * `git diff --raw`: each changed path with its status letter, and whether either side is a submodule's commit (mode 160000).
  * shortcut: a path that turned from a file into a submodule or back counts as the submodule, so the judged tree keeps the head commit's side of it; split the two sides when a change does that
  */
-function rawDiff(root: string, range: string[]): { path: string; status: string; link: boolean }[] {
+function rawDiff(root: string, range: string[]): { path: string; status: string; link: boolean; linkNow: boolean }[] {
   const parts = nul(git(root, ["diff", "--raw", "--no-renames", "-z", ...range]));
-  const out: { path: string; status: string; link: boolean }[] = [];
+  const out: { path: string; status: string; link: boolean; linkNow: boolean }[] = [];
   for (let i = 0; i + 1 < parts.length; i += 2) {
     const [was, now, , , status] = parts[i]!.split(" ");
-    out.push({ path: parts[i + 1]!, status: status ?? "M", link: was === ":160000" || now === "160000" });
+    out.push({ path: parts[i + 1]!, status: status ?? "M", link: was === ":160000" || now === "160000", linkNow: now === "160000" });
   }
   return out;
 }
@@ -122,9 +123,14 @@ export function resolveChange(cwd: string, opts: { base?: string; head?: string 
   const loose = untracked.filter((p) => !p.endsWith("/"));
   const overlay = { copy: [] as string[], remove: [] as string[] };
   if (!opts.head) {
-    for (const d of rawDiff(rootAbs, ["HEAD"])) {
+    const diff = rawDiff(rootAbs, ["HEAD"]);
+    // A folder that is a repository of its own in the working tree. A path the last commit tracked under one has left
+    // the index, so git reports it deleted while a file of that name may sit in the folder: the judged tree deletes it,
+    // as a commit of this checkout would, and never copies it out of the folder.
+    const walls = [...nested, ...diff.filter((d) => d.linkNow).map((d) => d.path + "/")];
+    for (const d of diff) {
       if (d.link) nested.add(d.path);
-      else (fs.existsSync(path.join(rootAbs, d.path)) ? overlay.copy : overlay.remove).push(d.path);
+      else (!walls.some((w) => d.path.startsWith(w)) && fs.existsSync(path.join(rootAbs, d.path)) ? overlay.copy : overlay.remove).push(d.path);
     }
     overlay.copy.push(...loose);
   }

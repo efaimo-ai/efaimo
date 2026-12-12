@@ -16,7 +16,9 @@ All notable changes to efaimo are documented here. Format follows
   with exit 2 (`EPERM: operation not permitted, copyfile` on Windows);
   with nothing else changed, green answered `nothing to check`. The
   folder is now in neither the judged tree nor the changed files, and a
-  gap line names it and says CI does not see it either. A checkout whose
+  gap line names it and says CI does not see it either. A file the last
+  commit tracked inside such a folder is deleted from the judged tree,
+  as a commit of the checkout would delete it. A checkout whose
   only difference from its last commit is such a folder is judged as a
   clean checkout is, by its commits, where 0.8.1 took the folder for an
   uncommitted change.

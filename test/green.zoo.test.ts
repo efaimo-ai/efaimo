@@ -529,6 +529,19 @@ describe("green zoo: node --test", () => {
     expect(r.gaps).toEqual(["1 changed path is a submodule (vendor/lib), so green left it out of the judged tree: this repository's git holds no file inside it, and CI has a submodule's files only when it checks out submodules"]);
   });
 
+  it("a test that reads a file the last commit tracked inside a folder that now has its own .git fails in the judged tree, as it would in CI", T, async () => {
+    const reads = `import test from "node:test";\nimport assert from "node:assert/strict";\nimport fs from "node:fs";\ntest("reads", () => assert.equal(fs.readFileSync(new URL("../vendor/x/a.txt", import.meta.url), "utf8").trim(), "1"));\n`;
+    const z = zoo({ "package.json": PKG("node --test"), "src/sum.mjs": "export const sum = (xs) => xs.length;\n", "test/keep.test.mjs": `import test from "node:test";\ntest("keep", () => {});\n`, "test/read.test.mjs": reads, "vendor/x/a.txt": "1\n" }, { vitest: false });
+    z.write({ "src/sum.mjs": "export const sum = (xs) => xs.reduce((a, b) => a + b, 0);\n", "test/sum.test.mjs": `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { sum } from "../src/sum.mjs";\ntest("sums", () => assert.equal(sum([2, 3]), 5));\n` });
+    // the folder left the index and got a .git of its own, so a commit of this checkout deletes vendor/x/a.txt while the
+    // file is still on disk: the check passes here, and 0.8.1 stopped on the folder (EPERM)
+    execFileSync("git", ["rm", "-rq", "--cached", "vendor/x"], { cwd: z.dir });
+    execFileSync("git", ["init", "-q"], { cwd: path.join(z.dir, "vendor", "x") });
+    const r = await judge(z.dir);
+    expect([r.verdict.status, r.run?.failed]).toEqual(["red", 1]);
+    expect(r.gaps[0]).toBe("1 untracked folder has a .git of its own (vendor/x/), so green left it out of the judged tree: this checkout tracks no file inside it, and CI does not see it either");
+  });
+
   it("an unjudged verdict keeps its own reason when a folder with its own .git is in the checkout", T, async () => {
     const z = zoo({ "package.json": PKG("node --test"), "src/sum.mjs": "export const sum = (xs) => xs.length;\n", "test/keep.test.mjs": `import test from "node:test";\ntest("keep", () => {});\n` }, { vitest: false });
     z.write({ "src/sum.mjs": "export const sum = (xs) => xs.reduce((a, b) => a + b, 0);\n", "test/sum.test.mjs": `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { sum } from "../src/sum.mjs";\ntest("sums", () => assert.equal(sum([2, 3]), 5));\n` });

@@ -44,11 +44,15 @@ export function treeKey(root) {
   // a submodule (mode 160000 on either side) and an untracked nested repository (one entry ending in /) are folders,
   // which hash-object refuses, taking every blob id below with it: both stay out, as in resolveChange
   const raw = nul(git(root, ["diff", "--raw", "--no-renames", "-z", "HEAD"]).stdout);
+  const others = nul(git(root, ["ls-files", "-z", "--others", "--exclude-standard"]).stdout);
+  // a path the last commit tracked under a folder that is one of those now is deleted, never copied out of it
+  const walls = others.filter((p) => p.endsWith("/"));
+  for (let i = 0; i + 1 < raw.length; i += 2) if (raw[i].split(" ")[1] === "160000") walls.push(raw[i + 1] + "/");
   for (let i = 0; i + 1 < raw.length; i += 2) {
     const [was, now] = raw[i].split(" ");
-    if (was !== ":160000" && now !== "160000") (fs.existsSync(path.join(root, raw[i + 1])) ? copy : remove).push(raw[i + 1]);
+    if (was !== ":160000" && now !== "160000") (!walls.some((w) => raw[i + 1].startsWith(w)) && fs.existsSync(path.join(root, raw[i + 1])) ? copy : remove).push(raw[i + 1]);
   }
-  copy.push(...nul(git(root, ["ls-files", "-z", "--others", "--exclude-standard"]).stdout).filter((p) => !p.endsWith("/")));
+  copy.push(...others.filter((p) => !p.endsWith("/")));
   let list = [];
   if (copy.length + remove.length) {
     const r = git(root, ["hash-object", "--stdin-paths"], copy.join("\n"));

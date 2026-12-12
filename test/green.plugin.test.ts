@@ -90,6 +90,36 @@ describe("the tree id and the store, shared by the engine and the hooks", () => 
     expect(seen()).toEqual({ nested: ["vendor/lib"], overlay: { copy: [".gitmodules"], remove: [] }, files: [".gitmodules"], hookHasEngineId: true });
   });
 
+  it("a file the last commit tracked under a folder that is now a repository of its own is deleted from the judged tree, never copied out of that folder", () => {
+    const g = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...a], { cwd, encoding: "utf8" });
+    const seen = (dir: string) => {
+      const c = resolveChange(dir, { base: "HEAD" });
+      return { nested: c.nested, overlay: c.overlay, files: c.files.map((f) => `${f.status} ${f.path}`), hookHasEngineId: lib.treeKey(dir) === treeKey(c) };
+    };
+    // the folder left the index and got a .git of its own: git reports its file as deleted, and the file is still on
+    // disk. 0.8.1 stopped here (EPERM); copying the file would judge a tree no commit of this checkout can hold
+    const folder = repo({ "a.txt": "1\n", "vendor/x/f.txt": "1\n" });
+    g(folder, "rm", "-rq", "--cached", "vendor/x");
+    execFileSync("git", ["init", "-q"], { cwd: path.join(folder, "vendor", "x") });
+    expect(seen(folder)).toEqual({ nested: ["vendor/x/"], overlay: { copy: [], remove: ["vendor/x/f.txt"] }, files: ["D vendor/x/f.txt"], hookHasEngineId: true });
+
+    // the folder was removed and a submodule added in its place, with a file of the same name inside
+    const swapped = repo({ "a.txt": "1\n", "vendor/x/f.txt": "1\n" });
+    g(swapped, "rm", "-rq", "vendor/x");
+    g(swapped, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", repo({ "f.txt": "sub\n" }), "vendor/x");
+    expect(seen(swapped)).toEqual({ nested: ["vendor/x"], overlay: { copy: [".gitmodules"], remove: ["vendor/x/f.txt"] }, files: ["A .gitmodules", "D vendor/x/f.txt"], hookHasEngineId: true });
+
+    // the other way round is the checkout's own file and is copied: a submodule removed, a tracked file where it was
+    const back = repo({ "a.txt": "1\n" });
+    g(back, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", repo({ "f.txt": "sub\n" }), "vendor/lib");
+    g(back, "commit", "-qm", "add");
+    g(back, "rm", "-qf", "vendor/lib");
+    fs.mkdirSync(path.join(back, "vendor", "lib"), { recursive: true });
+    fs.writeFileSync(path.join(back, "vendor", "lib", "own.txt"), "own\n");
+    g(back, "add", "vendor/lib/own.txt");
+    expect(seen(back)).toEqual({ nested: ["vendor/lib"], overlay: { copy: [".gitmodules", "vendor/lib/own.txt"], remove: [] }, files: ["M .gitmodules", "A vendor/lib/own.txt"], hookHasEngineId: true });
+  });
+
   it("both find the same store, under EFAIMO_GREEN_STORE and outside the checkout", () => {
     const dir = repo({ "a.txt": "1\n" });
     const s = storeDir(dir)!;
