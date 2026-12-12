@@ -424,6 +424,12 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
   const ui = o.ui;
   const given = o.mutationReport ? loadReport(o.mutationReport) : null;
   const change = resolveChange(o.cwd, { base: o.base, head: o.head });
+  // No tree id moves when such a folder comes or goes, so the line is said for this run's working tree and never cached.
+  // It joins the gaps last, once the reason is taken (an unjudged verdict's is its first gap) and cacheable() has read them.
+  const them = change.nested.length === 1 ? "it" : "them";
+  const nestedGap = change.nested.length
+    ? `${plural(change.nested.length, "untracked folder")} ${change.nested.length === 1 ? "is a git repository of its own" : "are git repositories of their own"} (${change.nested.slice(0, 3).join(", ")}), so green left ${them} out of the judged tree: git holds nothing inside ${them} for this repository, and CI does not see ${them} either`
+    : null;
   const live = change.files.filter((f) => f.status !== "D");
   const of = (k: ChangedFile["kind"]) => live.filter((f) => f.kind === k).map((f) => f.path);
   const tests = of("test");
@@ -466,6 +472,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     report.verdict = { ...v, reason: reasonFor(v, report) };
     report.ms = Math.round(performance.now() - t0);
     if (report.cache && cacheable(report)) writeCache(change.root, report.cache.key, report);
+    if (nestedGap) report.gaps.push(nestedGap);
     appendVerdict(change.root, report);
     return report;
   };
@@ -532,7 +539,7 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     report.cache = { key: cacheKey(report.replay, { engine: VERSION, budgetMs: o.budgetMs, mutants: o.mutants, network: o.network, mutation }), hit: false, at: null, ms: null };
     const hit = o.cache === false ? null : readCache(change.root, report.cache.key);
     if (hit) {
-      const r: GreenReport = { ...hit.report, witness: report.witness, cache: { key: report.cache.key, hit: true, at: hit.at, ms: hit.report.ms }, ms: Math.round(performance.now() - t0) };
+      const r: GreenReport = { ...hit.report, gaps: nestedGap ? [...hit.report.gaps, nestedGap] : hit.report.gaps, witness: report.witness, cache: { key: report.cache.key, hit: true, at: hit.at, ms: hit.report.ms }, ms: Math.round(performance.now() - t0) };
       ui?.header(r);
       witnessed(r);
       ui?.step("cache", "judged before");

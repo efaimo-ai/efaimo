@@ -56,6 +56,11 @@ describe("the tree id and the store, shared by the engine and the hooks", () => 
     const dirty = lib.treeKey(dir);
     expect(dirty).toBe(engineKey(dir));
     expect(dirty).not.toBe(clean);
+
+    // an untracked nested repository adds nothing to either id: left in, git hash-object fails and every blob id turns into "?"
+    fs.mkdirSync(path.join(dir, "nested"));
+    execFileSync("git", ["init", "-q"], { cwd: path.join(dir, "nested") });
+    expect([lib.treeKey(dir), engineKey(dir)]).toEqual([dirty, dirty]);
   });
 
   it("both find the same store, under EFAIMO_GREEN_STORE and outside the checkout", () => {

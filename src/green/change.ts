@@ -77,6 +77,11 @@ export interface Change {
   /** what to copy from the working tree over headCommit, and what to delete, so the sandbox is the judged tree */
   overlay: { copy: string[]; remove: string[] };
   files: ChangedFile[];
+  /**
+   * Untracked folders that are git repositories of their own (an agent's worktree, a clone), each ending in /.
+   * git holds nothing inside them for this repository, so they are in neither the overlay nor the files.
+   */
+  nested: string[];
   /** how the base was chosen, printed so a surprising range explains itself */
   baseWhy: string;
 }
@@ -95,12 +100,16 @@ export function resolveChange(cwd: string, opts: { base?: string; head?: string 
   const headCommit = tryGit(rootAbs, ["rev-parse", "-q", "--verify", (opts.head ?? "HEAD") + "^{commit}"]);
   if (!headCommit) throw new GreenError(opts.head ? `--head ${opts.head} is not a commit` : "this repository has no commits yet");
 
+  // git lists an untracked nested repository as one entry ending in /: a folder, not a file to copy, hash or classify
+  const untracked = opts.head ? [] : nul(git(rootAbs, ["ls-files", "-z", "--others", "--exclude-standard"]));
+  const nested = untracked.filter((p) => p.endsWith("/"));
+  const loose = untracked.filter((p) => !p.endsWith("/"));
   const overlay = { copy: [] as string[], remove: [] as string[] };
   if (!opts.head) {
     for (const p of nul(git(rootAbs, ["diff", "--name-only", "--no-renames", "-z", "HEAD"]))) {
       (fs.existsSync(path.join(rootAbs, p)) ? overlay.copy : overlay.remove).push(p);
     }
-    overlay.copy.push(...nul(git(rootAbs, ["ls-files", "-z", "--others", "--exclude-standard"])));
+    overlay.copy.push(...loose);
   }
   const dirty = overlay.copy.length + overlay.remove.length > 0;
 
@@ -147,13 +156,11 @@ export function resolveChange(cwd: string, opts: { base?: string; head?: string 
     seen.add(p);
     files.push({ path: p, status: st === "A" || st === "D" ? st : "M", kind: kindOf(p) });
   }
-  if (!opts.head) {
-    for (const p of nul(git(rootAbs, ["ls-files", "-z", "--others", "--exclude-standard"]))) {
-      if (!seen.has(p)) files.push({ path: p, status: "A", kind: kindOf(p) });
-    }
+  for (const p of loose) {
+    if (!seen.has(p)) files.push({ path: p, status: "A", kind: kindOf(p) });
   }
   files.sort((a, b) => (a.path < b.path ? -1 : 1));
-  return { root: rootAbs, base, headCommit, dirty, overlay, files, baseWhy };
+  return { root: rootAbs, base, headCommit, dirty, overlay, files, nested, baseWhy };
 }
 
 export const short = (sha: string) => sha.slice(0, 7);

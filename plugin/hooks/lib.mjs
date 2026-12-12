@@ -42,7 +42,8 @@ export function treeKey(root) {
   const copy = [];
   const remove = [];
   for (const p of nul(git(root, ["diff", "--name-only", "--no-renames", "-z", "HEAD"]).stdout)) (fs.existsSync(path.join(root, p)) ? copy : remove).push(p);
-  copy.push(...nul(git(root, ["ls-files", "-z", "--others", "--exclude-standard"]).stdout));
+  // an untracked nested repository is one entry ending in /, which hash-object refuses, taking every blob id below with it
+  copy.push(...nul(git(root, ["ls-files", "-z", "--others", "--exclude-standard"]).stdout).filter((p) => !p.endsWith("/")));
   let list = [];
   if (copy.length + remove.length) {
     const r = git(root, ["hash-object", "--stdin-paths"], copy.join("\n"));

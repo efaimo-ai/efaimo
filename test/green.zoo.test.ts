@@ -469,6 +469,26 @@ describe("green zoo: node --test", () => {
     expect([r.check?.runner, r.verdict.rule]).toEqual(["node", "g3-rev-assert@1"]);
   });
 
+  it("an untracked nested git repository stays out of the judged tree, and a gap line says so", T, async () => {
+    const z = zoo({ "package.json": PKG("node --test"), "src/sum.mjs": "export const sum = (xs) => xs.length;\n", "test/keep.test.mjs": `import test from "node:test";\ntest("keep", () => {});\n` }, { vitest: false });
+    z.write({ "src/sum.mjs": "export const sum = (xs) => xs.reduce((a, b) => a + b, 0);\n", "test/sum.test.mjs": `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { sum } from "../src/sum.mjs";\ntest("sums", () => assert.equal(sum([2, 3]), 5));\n` });
+    // what an agent's worktree is to the checkout it sits in: git ls-files --others lists it as one entry ending in /,
+    // which 0.7.0 to 0.8.1 copied as a file (EPERM ... copyfile on Windows) and counted as a changed file
+    const nested = path.join(z.dir, ".claude", "worktrees", "agent-x");
+    fs.mkdirSync(nested, { recursive: true });
+    execFileSync("git", ["init", "-q"], { cwd: nested });
+    fs.writeFileSync(path.join(nested, "notes.md"), "inside\n");
+    const gap = "1 untracked folder is a git repository of its own (.claude/worktrees/agent-x/), so green left it out of the judged tree: git holds nothing inside it for this repository, and CI does not see it either";
+    const r = await judge(z.dir);
+    expect([r.verdict.rule, r.change.tests, r.change.other]).toEqual(["g3-rev-assert@1", ["test/sum.test.mjs"], 0]);
+    expect(r.gaps).toEqual([gap]);
+    // the folder moves no tree id, so the cache answers with or without it, and the line follows the folder, not the cached copy
+    const again = await judge(z.dir);
+    fs.rmSync(path.join(z.dir, ".claude"), { recursive: true, force: true });
+    const gone = await judge(z.dir);
+    expect([again.cache?.hit, again.gaps, gone.cache?.hit, gone.gaps]).toEqual([true, [gap], true, []]);
+  });
+
   it("a trailing comment edited on a tested line takes no mutant, so a test that reaches the line cannot make the change solid", T, async () => {
     const clamp = (c: string) => `export function clamp(n) {\n  if (n > 10) return 0;${c}\n  return n;\n}\n`;
     const t = (n: string, body: string) => `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { clamp } from "../src/clamp.mjs";\ntest("${n}", () => { ${body} });\n`;
