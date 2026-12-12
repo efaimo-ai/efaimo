@@ -27,9 +27,10 @@ All notable changes to efaimo are documented here. Format follows
   `Path is a directory: rm returned EISDIR`, with `--head` or without
   (exit 2 each time). A submodule the change adds, moves or removes is
   now in neither the judged tree nor the changed files, and its gap line
-  says CI has its files only when it checks out submodules. One limit
-  stays as it was: the judged tree never checks a submodule out, so a
-  test that reads a file inside one fails there and the verdict is `red`.
+  says CI has a submodule's files only when it checks out submodules.
+  One limit stays as it was: the judged tree never checks a submodule
+  out, so a test that reads a file inside one fails there and the
+  verdict is `red`.
 - Those gap lines come first, so the three gaps the terminal and the
   GitHub step summary show always include them.
 - The plugin's hooks compute the engine's tree id in such a checkout.

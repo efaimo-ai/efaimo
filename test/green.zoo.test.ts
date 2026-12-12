@@ -478,7 +478,7 @@ describe("green zoo: node --test", () => {
     fs.mkdirSync(nested, { recursive: true });
     execFileSync("git", ["init", "-q"], { cwd: nested });
     fs.writeFileSync(path.join(nested, "notes.md"), "inside\n");
-    const gap = "1 untracked folder is a git repository of its own (.claude/worktrees/agent-x/), so green left it out of the judged tree: git holds nothing inside it for this repository, and CI does not see it either";
+    const gap = "1 untracked folder has a .git of its own (.claude/worktrees/agent-x/), so green left it out of the judged tree: this checkout tracks no file inside it, and CI does not see it either";
     const r = await judge(z.dir);
     expect([r.verdict.rule, r.change.tests, r.change.other]).toEqual(["g3-rev-assert@1", ["test/sum.test.mjs"], 0]);
     expect(r.gaps).toEqual([gap]);
@@ -501,7 +501,47 @@ describe("green zoo: node --test", () => {
     z.write({ "src/sum.mjs": "export const sum = (xs) => xs.reduce((a, b) => a + b, 0);\n", "test/sum.test.mjs": `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { sum } from "../src/sum.mjs";\ntest("sums", () => assert.equal(sum([2, 3]), 5));\n` });
     const r = await judge(z.dir);
     expect([r.verdict.rule, r.change.tests, r.change.other]).toEqual(["g3-rev-assert@1", ["test/sum.test.mjs"], 0]);
-    expect(r.gaps).toEqual(["1 changed path is a submodule (vendor/lib), so green left it out of the judged tree: this repository's git holds no file inside it, and CI has those files only when it checks out submodules"]);
+    expect(r.gaps).toEqual(["1 changed path is a submodule (vendor/lib), so green left it out of the judged tree: this repository's git holds no file inside it, and CI has a submodule's files only when it checks out submodules"]);
+  });
+
+  it("a worktree of the same repository inside the checkout is left out as any folder with its own .git is", T, async () => {
+    const z = zoo({ "package.json": PKG("node --test"), "src/sum.mjs": "export const sum = (xs) => xs.length;\n", "test/keep.test.mjs": `import test from "node:test";\ntest("keep", () => {});\n` }, { vitest: false });
+    z.write({ "src/sum.mjs": "export const sum = (xs) => xs.reduce((a, b) => a + b, 0);\n", "test/sum.test.mjs": `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { sum } from "../src/sum.mjs";\ntest("sums", () => assert.equal(sum([2, 3]), 5));\n` });
+    // git worktree add leaves a .git file, not a folder, and the files inside are this repository's own commits:
+    // the line says only what git reports, that this checkout tracks none of them
+    execFileSync("git", ["worktree", "add", "-q", "-b", "agent-x", ".claude/worktrees/agent-x"], { cwd: z.dir });
+    const worktrees = () => execFileSync("git", ["worktree", "list"], { cwd: z.dir, encoding: "utf8" }).trim().split("\n").length;
+    // judge() holds a checkout to one worktree, and this one has two before and after
+    const r = await runGreen({ cwd: z.dir, budgetMs: 120_000, network: false, mutants: 10 });
+    expect([r.verdict.rule, r.change.tests, r.change.other, worktrees()]).toEqual(["g3-rev-assert@1", ["test/sum.test.mjs"], 0, 2]);
+    expect(r.gaps).toEqual(["1 untracked folder has a .git of its own (.claude/worktrees/agent-x/), so green left it out of the judged tree: this checkout tracks no file inside it, and CI does not see it either"]);
+  });
+
+  it("a submodule the change removes gets the line too, which claims nothing about that submodule's files", T, async () => {
+    const z = zoo({ "package.json": PKG("node --test"), "src/sum.mjs": "export const sum = (xs) => xs.length;\n", "test/keep.test.mjs": `import test from "node:test";\ntest("keep", () => {});\n` }, { vitest: false });
+    const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=zoo", "-c", "user.email=zoo@example.invalid", "-c", "commit.gpgsign=false", ...a], { cwd, encoding: "utf8" });
+    git(z.dir, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", zoo({ "f.txt": "1\n" }, { vitest: false }).dir, "vendor/lib");
+    z.commit({});
+    git(z.dir, "rm", "-q", "vendor/lib");
+    z.write({ "src/sum.mjs": "export const sum = (xs) => xs.reduce((a, b) => a + b, 0);\n", "test/sum.test.mjs": `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { sum } from "../src/sum.mjs";\ntest("sums", () => assert.equal(sum([2, 3]), 5));\n` });
+    const r = await judge(z.dir);
+    expect([r.verdict.rule, r.change.tests]).toEqual(["g3-rev-assert@1", ["test/sum.test.mjs"]]);
+    expect(r.gaps).toEqual(["1 changed path is a submodule (vendor/lib), so green left it out of the judged tree: this repository's git holds no file inside it, and CI has a submodule's files only when it checks out submodules"]);
+  });
+
+  it("an unjudged verdict keeps its own reason when a folder with its own .git is in the checkout", T, async () => {
+    const z = zoo({ "package.json": PKG("node --test"), "src/sum.mjs": "export const sum = (xs) => xs.length;\n", "test/keep.test.mjs": `import test from "node:test";\ntest("keep", () => {});\n` }, { vitest: false });
+    z.write({ "src/sum.mjs": "export const sum = (xs) => xs.reduce((a, b) => a + b, 0);\n", "test/sum.test.mjs": `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { sum } from "../src/sum.mjs";\ntest("sums", () => assert.equal(sum([2, 3]), 5));\n` });
+    const nested = path.join(z.dir, ".claude", "worktrees", "agent-x");
+    fs.mkdirSync(nested, { recursive: true });
+    execFileSync("git", ["init", "-q"], { cwd: nested });
+    // a check green cannot read is unjudged, and an unjudged verdict's reason is its first gap: the line about the
+    // folder goes ahead of that gap in the list without becoming the reason
+    const r = await judge(z.dir, { cmd: "echo hi" });
+    const unread = "echo hi runs `echo hi`, and green reads vitest, jest, node --test, pytest and go test";
+    expect([r.verdict.status, r.verdict.reason]).toEqual(["unjudged", unread]);
+    expect(r.gaps[0]).toBe("1 untracked folder has a .git of its own (.claude/worktrees/agent-x/), so green left it out of the judged tree: this checkout tracks no file inside it, and CI does not see it either");
+    expect(r.gaps.slice(1)).toEqual([unread]);
   });
 
   it("a trailing comment edited on a tested line takes no mutant, so a test that reaches the line cannot make the change solid", T, async () => {

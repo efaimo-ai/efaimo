@@ -433,8 +433,8 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
     return paths.length ? [`${paths.length} ${paths.length === 1 ? one : many} (${paths.slice(0, 3).join(", ")}), so green left ${them} out of the judged tree: ${why(them)}`] : [];
   };
   const nestedGaps = [
-    ...keptOut(change.nested.filter((p) => p.endsWith("/")), "untracked folder is a git repository of its own", "untracked folders are git repositories of their own", (them) => `git holds nothing inside ${them} for this repository, and CI does not see ${them} either`),
-    ...keptOut(change.nested.filter((p) => !p.endsWith("/")), "changed path is a submodule", "changed paths are submodules", (them) => `this repository's git holds no file inside ${them}, and CI has those files only when it checks out submodules`),
+    ...keptOut(change.nested.filter((p) => p.endsWith("/")), "untracked folder has a .git of its own", "untracked folders have a .git of their own", (them) => `this checkout tracks no file inside ${them}, and CI does not see ${them} either`),
+    ...keptOut(change.nested.filter((p) => !p.endsWith("/")), "changed path is a submodule", "changed paths are submodules", (them) => `this repository's git holds no file inside ${them}, and CI has a submodule's files only when it checks out submodules`),
   ];
   const live = change.files.filter((f) => f.status !== "D");
   const of = (k: ChangedFile["kind"]) => live.filter((f) => f.kind === k).map((f) => f.path);

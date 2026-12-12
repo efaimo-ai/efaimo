@@ -96,8 +96,8 @@ describe("green hints that cannot be read", () => {
     git(path.join(d, ".claude/worktrees/agent-x"), "init", "-q");
     fs.writeFileSync(path.join(d, "src/sum.mjs"), "export const sum = (xs) => xs.reduce((a, b) => a + b, 0);\n");
     fs.writeFileSync(path.join(d, "test/sum.test.mjs"), `import test from "node:test";\nimport assert from "node:assert/strict";\nimport { sum } from "../src/sum.mjs";\ntest("sums", () => assert.equal(sum([2, 3]), 5));\n`);
-    const untracked = "1 untracked folder is a git repository of its own (.claude/worktrees/agent-x/), so green left it out of the judged tree: git holds nothing inside it for this repository, and CI does not see it either";
-    const submodule = "1 changed path is a submodule (vendor/lib), so green left it out of the judged tree: this repository's git holds no file inside it, and CI has those files only when it checks out submodules";
+    const untracked = "1 untracked folder has a .git of its own (.claude/worktrees/agent-x/), so green left it out of the judged tree: this checkout tracks no file inside it, and CI does not see it either";
+    const submodule = "1 changed path is a submodule (vendor/lib), so green left it out of the judged tree: this repository's git holds no file inside it, and CI has a submodule's files only when it checks out submodules";
     const runs = [await runGreen({ cwd: d, budgetMs: 120_000, network: false, mutants: 10 }), await runGreen({ cwd: d, budgetMs: 120_000, network: false, mutants: 10 })];
     // judged, then answered from the cache: the cached copy holds the hints' four lines and neither of these
     expect(runs.map((r) => [r.verdict.rule, r.cache?.hit])).toEqual([["g3-rev-assert@1", false], ["g3-rev-assert@1", true]]);
