@@ -10,6 +10,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { removeSync } from "../util/remove.js";
 import { GreenError, runProc } from "./proc.js";
 import { outline, type Header, type LiveLine } from "./mutate.js";
 
@@ -225,7 +226,7 @@ export async function runStryker(
     }
   } finally {
     // a killed run leaves its copies of the tests behind, and the check would collect them
-    fs.rmSync(path.join(cwd, ".stryker-tmp"), { recursive: true, force: true, maxRetries: 3 });
+    removeSync(path.join(cwd, ".stryker-tmp"), { recursive: true, maxRetries: 3 });
   }
 }
 
@@ -374,7 +375,7 @@ export async function runMutmut(
     }
     return { files };
   } finally {
-    fs.rmSync(out, { recursive: true, force: true, maxRetries: 3 });
+    removeSync(out, { recursive: true, maxRetries: 3 });
   }
 }
 

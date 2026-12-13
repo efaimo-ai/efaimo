@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { removeSync } from "../util/remove.js";
 import { git, type Change } from "./change.js";
 import { getEnv, killRunning, SECRET_NAME, setEnv } from "./proc.js";
 
@@ -49,9 +50,9 @@ export function makeSandbox(change: Change, opts: { network: boolean }): Sandbox
   let added = false;
   const dispose = () => {
     if (!live.delete(dispose)) return;
-    // rmSync removes a junction as a link and leaves its target alone (test/green.test.ts, "green plumbing", holds it to that)
+    // removeSync removes a junction as a link and leaves its target alone (test/green.test.ts, "green plumbing", holds it to that)
     try {
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+      removeSync(dir, { recursive: true, maxRetries: 3 });
     } catch {
       /* a process may still hold a file on Windows; the temp folder keeps it */
     }
@@ -81,7 +82,7 @@ export function makeSandbox(change: Change, opts: { network: boolean }): Sandbox
       fs.mkdirSync(path.dirname(to), { recursive: true });
       fs.copyFileSync(path.join(change.root, p), to);
     }
-    for (const p of change.overlay.remove) fs.rmSync(path.join(root, p), { force: true });
+    for (const p of change.overlay.remove) removeSync(path.join(root, p));
     const real = fs.realpathSync.native(root);
     const links = shadowNodeModules(change.root, real);
     const base = isolatedEnv(dir, opts.network);

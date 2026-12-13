@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { removeSync } from "../util/remove.js";
 import { git } from "./change.js";
 import type { GreenReport } from "./green.js";
 import { blockAt, langOf } from "./mutate.js";
@@ -100,7 +101,7 @@ export function writeCache(root: string, key: string, report: GreenReport): void
     const all = fs.readdirSync(cache).filter((f) => f.endsWith(".json"));
     if (all.length > KEEP) {
       const aged = all.map((f) => ({ f, t: fs.statSync(path.join(cache, f)).mtimeMs })).sort((a, b) => a.t - b.t);
-      for (const { f } of aged.slice(0, all.length - KEEP)) fs.rmSync(path.join(cache, f), { force: true });
+      for (const { f } of aged.slice(0, all.length - KEEP)) removeSync(path.join(cache, f));
     }
   } catch {
     /* best effort */

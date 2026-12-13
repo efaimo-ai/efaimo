@@ -4,6 +4,19 @@ All notable changes to efaimo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- `efaimo green` on Windows with Node 24 before 24.13.1 or Node 25 before
+  25.4.0. That Node's `fs.rmSync` fails on a path with a character outside
+  ASCII (nodejs/node#61067): a change that deleted `café/data.txt` was judged
+  with the file still in place and could come out `solid`, and a path in
+  Hangul, which every temp folder has under a Korean user name, ended the
+  process with no output and left the judging worktree registered in the
+  repository. green now removes such paths one entry at a time; ASCII paths go
+  through `fs.rmSync` as before.
+
 ## [0.8.2] - 2026-12-13
 
 ### Fixed

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { git, gitBytes, isHarness, overlayBlobs, resolveChange, short, treeKey, type Change, type ChangedFile } from "./change.js";
 import { appendVerdict, cacheable, cacheKey, filesDigest, lockPaths, mutantKey, readCache, readMutantMemo, witnessFor, writeCache, writeMutantMemo, type MutantMemo, type Witness } from "./store.js";
+import { removeSync } from "../util/remove.js";
 import { VERSION } from "../version.js";
 import { resolveCheck, type Check, type RunnerStep } from "./check.js";
 import { explainMissing, type Cause } from "./cause.js";
@@ -214,7 +215,7 @@ class Judge {
       const mine = files?.filter((f) => !s.dir || f.startsWith(s.dir + "/")).map((f) => path.posix.relative(s.dir, f));
       if (mine && !mine.length) continue;
       const inv = this.adapter.invoke(s.step, cwd, this.sb.scratch, this.change.root, mine);
-      fs.rmSync(inv.report, { force: true });
+      removeSync(inv.report);
       const p = await runProc(inv.cmd, inv.args, { cwd, env: this.sb.envAt(s.dir, inv.env), timeoutMs });
       out += p.out;
       if (p.timedOut) return { rep, code: null, failedStep: null, timedOut: true, out, ms: performance.now() - t };
@@ -246,7 +247,7 @@ class Judge {
     for (const [p, data] of files) {
       before.set(p, this.read(p));
       const abs = path.join(this.sb.root, p);
-      if (data === null) fs.rmSync(abs, { force: true });
+      if (data === null) removeSync(abs);
       else {
         fs.mkdirSync(path.dirname(abs), { recursive: true });
         fs.writeFileSync(abs, data);
@@ -255,7 +256,7 @@ class Judge {
     return () => {
       for (const [p, data] of before) {
         const abs = path.join(this.sb.root, p);
-        if (data === null) fs.rmSync(abs, { force: true });
+        if (data === null) removeSync(abs);
         else fs.writeFileSync(abs, data);
       }
     };
@@ -985,8 +986,8 @@ export async function runGreen(o: GreenOptions): Promise<GreenReport> {
           ui?.step("reach", `${plural(tripped.length, "tripwire")} on changed lines`);
           const t2 = performance.now();
           const marks = path.join(sb.scratch, "tripwires.txt");
-          fs.rmSync(marks, { force: true });
-          fs.rmSync(`${marks}.d`, { recursive: true, force: true });
+          removeSync(marks);
+          removeSync(`${marks}.d`, { recursive: true });
           // the control: a passing test of green's own beside the reached test file nearest the change, tripping the mark
           // "control" in the same run; a silent tripwire counts only once the channel is seen working
           const ctl = nearest && adapter.id !== "pytest" ? adapter.canary(nearest, nonce, sb.root, trip(marks, "control", adapter.id === "go" ? "go" : "js")) : null;
