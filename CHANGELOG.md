@@ -4,7 +4,7 @@ All notable changes to efaimo are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.8.3] - 2026-12-13
 
 ### Fixed
 
@@ -1013,6 +1013,7 @@ First release.
   Documented rule set (`docs/RULES.md`), token methodology (`docs/METHODOLOGY.md`),
   and integration guide (`docs/INTEGRATIONS.md`).
 
+[0.8.3]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.8.3
 [0.8.2]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.8.2
 [0.8.1]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.8.1
 [0.8.0]: https://github.com/efaimo-ai/efaimo/releases/tag/v0.8.0
